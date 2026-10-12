@@ -20,6 +20,9 @@ example_gpu:
   request_concurrency: 2
   # 60초 수집이 겹치지 않도록 BMC 요청은 30초 안에 종료
   request_timeout_seconds: 30
+  # 로그인부터 모든 모듈 수집까지의 전체 제한 시간. 초과한 모듈은 취소되고
+  # health{status="timeout"}, redfish_module_up=0으로 표시
+  scrape_timeout_seconds: 50
   # 다음 60초 수집이 재시도 역할을 하므로 같은 주기 내 재시도는 생략
   request_retries: 0
   retry_backoff_seconds: 1.0

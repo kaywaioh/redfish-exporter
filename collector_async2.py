@@ -29,6 +29,8 @@ class AsyncRedfishMetricsCollector:
         self._request_retries = max(0, int(config.get('request_retries', 1)))
         self._retry_backoff = max(0.1, float(config.get('retry_backoff_seconds', 1.0)))
         self._retry_statuses = {429, 500, 502, 503, 504}
+        # 응답 없는 BMC가 수집 스레드를 오래 점유하지 않도록 scrape 전체 시간 제한
+        self._scrape_timeout = max(1.0, float(config.get('scrape_timeout_seconds', 50)))
         # 오래된 이벤트의 반복 저장과 retention 오류를 방지
         self._event_max_age_seconds = max(
             0,
@@ -705,22 +707,68 @@ class AsyncRedfishMetricsCollector:
                 mark_selected_modules_down()
                 return
 
-            if not await self.redfish_login():
+            deadline = time.monotonic() + self._scrape_timeout
+
+            try:
+                login_ok = await asyncio.wait_for(
+                    self.redfish_login(), timeout=self._scrape_timeout,
+                )
+            except asyncio.TimeoutError:
+                logging.error(
+                    f"Target {self._host}: Login timed out after {self._scrape_timeout}s"
+                )
+                login_ok = False
+            if not login_ok:
                 mark_selected_modules_down()
                 return
 
             # 모든 모듈을 비동기로 동시 수집
-            tasks = []
-            for group_name, group_config in self._metrics_config.items():
-                tasks.append(self._collect_metric_group(group_name, group_config))
+            tasks = [
+                asyncio.ensure_future(
+                    self._collect_metric_group(group_name, group_config)
+                )
+                for group_name, group_config in self._metrics_config.items()
+            ]
 
-            # 모든 메트릭 그룹을 동시에 수집
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+            # 제한 시간 안에 끝난 모듈 결과는 유지하고 남은 모듈만 취소
+            remaining = max(0.0, deadline - time.monotonic())
+            _, pending = await asyncio.wait(tasks, timeout=remaining)
+            for task in pending:
+                task.cancel()
+            for task in self._data_tasks.values():
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(
+                *pending, *self._data_tasks.values(), return_exceptions=True,
+            )
+
+            results = []
+            for task in tasks:
+                if task in pending:
+                    results.append(asyncio.TimeoutError())
+                    continue
+                try:
+                    results.append(task.result())
+                except Exception as err:
+                    results.append(err)
 
             # 에러 처리
             for i, result in enumerate(results):
                 group_name = list(self._metrics_config.keys())[i]
-                if isinstance(result, Exception):
+                if isinstance(result, asyncio.TimeoutError):
+                    logging.error(
+                        f"Target {self._host}: {group_name} timed out after "
+                        f"{self._scrape_timeout}s"
+                    )
+                    self._metrics.add_sample(
+                        'health', value=0,
+                        labels=self._base_labels(
+                            module=group_name,
+                            status='timeout',
+                        )
+                    )
+                    module_up = 0
+                elif isinstance(result, Exception):
                     logging.error(f"Error collecting {group_name}: {result}")
                     self._metrics.add_sample(
                         'health', value=0,
