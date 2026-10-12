@@ -14,6 +14,8 @@ example_gpu:
     username: YOUR_REDFISH_USERNAME
     password: YOUR_REDFISH_PASSWORD
   suffix: -ipmi
+  # 이 정규식과 일치하는 target에만 인증정보를 전송한다. 실제 서버 이름 규칙으로 수정
+  allowed_targets: '^gpu[0-9]{3}$'
   # 대상별 Redfish BMC 동시 요청 수 제한
   request_concurrency: 2
   # 60초 수집이 겹치지 않도록 BMC 요청은 30초 안에 종료
@@ -1435,6 +1437,8 @@ example_cpu:
     username: YOUR_REDFISH_USERNAME
     password: YOUR_REDFISH_PASSWORD
   suffix: ''
+  # 이 정규식과 일치하는 target에만 인증정보를 전송한다. 실제 서버 이름 규칙으로 수정
+  allowed_targets: '^cpu[0-9]{3}$'
 
   metrics:
     system: *system

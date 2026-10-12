@@ -31,6 +31,7 @@ example_gpu:
     username: YOUR_REDFISH_USERNAME
     password: YOUR_REDFISH_PASSWORD
   suffix: -ipmi
+  allowed_targets: '^gpu[0-9]{3}$'
 ```
 
 실제 `config.yml`에는 인증정보가 있으므로 Git 또는 외부 공유 파일에 포함하지 마십시오. 다른 위치의 설정은 `REDFISH_CONFIG` 환경변수로 지정할 수 있습니다.
@@ -98,5 +99,6 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - 모니터링 전용 최소 권한 BMC 계정을 사용하십시오.
 - `config.yml` 권한을 제한하십시오(예: `chmod 600 config.yml`).
 - Exporter 포트는 필요한 모니터링 서버에서만 접근하도록 제한하십시오.
+- 모든 profile에 `allowed_targets`(target 전체와 일치해야 하는 정규식)를 설정하십시오. 설정하지 않으면 `target`으로 들어온 임의의 호스트명에 해당 profile의 인증정보가 전송되며, 시작 시 경고 로그가 남습니다. `target`에 영문, 숫자, `-`, `.` 외의 문자가 있으면 `400`을 반환합니다.
 - 현재 Redfish client는 사설 BMC 인증서를 고려해 TLS 인증서 검증을 비활성화합니다. 신뢰 가능한 CA를 사용하는 환경에서는 코드의 `verify` 설정을 강화하는 것이 좋습니다.
 

@@ -45,6 +45,7 @@ example_gpu:
     username: YOUR_REDFISH_USERNAME
     password: YOUR_REDFISH_PASSWORD
   suffix: -ipmi
+  allowed_targets: '^gpu[0-9]{3}$'
 ```
 
 Do not commit or externally share the populated `config.yml`. To keep the real configuration in another location, set the `REDFISH_CONFIG` environment variable.
@@ -89,7 +90,7 @@ Query parameters:
 
 | Parameter | Description |
 |---|---|
-| `target` | Target server name without the configured BMC suffix |
+| `target` | Target server name without the configured BMC suffix. Only letters, digits, `-` and `.` are accepted; other values return `400` |
 | `code` | Configuration profile, such as `example_gpu` or `example_cpu` |
 | `metric_mode` | Use `stable` for a consistent `module` and `metric` label schema |
 
@@ -156,6 +157,7 @@ Important profile settings include:
 - Use a dedicated, least-privilege BMC monitoring account.
 - Restrict the real configuration file, for example with `chmod 600 config.yml`.
 - Expose the exporter port only to approved monitoring systems.
+- Set `allowed_targets` (a regular expression matched against the whole `target`) on every profile. Without it, any hostname passed as `target` receives that profile's credentials, and the exporter logs a warning at startup.
 - Never include real credentials in support bundles, Git repositories, or shared ZIP files.
 - The current Redfish client disables TLS certificate verification to support private BMC certificates. Environments with a trusted CA should strengthen the `verify` setting in `collector_async2.py`.
 

@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+import re
 import socket
 import sys
 import warnings
@@ -17,13 +18,35 @@ from collector_async2 import AsyncRedfishMetricsCollector
 CONFIG_FILE = os.environ.get("REDFISH_CONFIG", "config.yml")
 config = None
 
+# target은 BMC 인증정보가 전송될 접속 주소가 되므로 호스트명 문자만 허용한다.
+# '/', '?', '#', '@', ':' 등이 섞이면 suffix를 우회해 임의 호스트로 접속할 수 있다.
+TARGET_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+
 
 def load_config():
     # 현재 exporter에서 사용할 설정을 읽는다.
     global config
     with open(CONFIG_FILE, "r", encoding="utf-8") as config_file:
         config = yaml.load(config_file.read(), Loader=yaml.FullLoader)
+
+    for code, config_data in config.items():
+        if isinstance(config_data, dict) and "auth" in config_data \
+                and not config_data.get("allowed_targets"):
+            logging.warning(
+                "Profile %s has no allowed_targets; any hostname-like target "
+                "will receive its credentials", code,
+            )
     return config
+
+
+def is_allowed_target(target: str, config_data: dict) -> bool:
+    # 호스트명 형식 검사 후 profile의 allowed_targets 정규식이 있으면 함께 적용한다.
+    if not TARGET_PATTERN.fullmatch(target):
+        return False
+    allowed_targets = config_data.get("allowed_targets")
+    if not allowed_targets:
+        return True
+    return re.fullmatch(allowed_targets, target) is not None
 
 
 load_config()
@@ -52,6 +75,9 @@ def render_metrics(module: str, target: str, code: str, metric_mode: str = ""):
             content="Authentication credentials get failed",
             status_code=401,
         )
+
+    if not is_allowed_target(target, config_data):
+        return Response(content="Invalid target", status_code=400)
 
     registry = AsyncRedfishMetricsCollector(
         module=module,
