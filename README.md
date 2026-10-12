@@ -1,0 +1,102 @@
+# Redfish Exporter
+
+NVIDIA HGX GPU 서버와 일반 CPU 서버의 Redfish API를 Prometheus 형식으로 노출하는 exporter입니다.
+
+## 포함 파일
+
+- `redfish_exporter.py`: FastAPI/uvicorn 서버와 HTTP endpoint
+- `collector_async2.py`: 비동기 Redfish 수집기
+- `config.example.yml`: GPU/CPU metric 정의 예시(인증정보 제거됨)
+- `requirements.txt`: Python 의존성
+
+## 요구사항
+
+- Python 3.9 이상
+- 대상 BMC의 Redfish HTTPS API 접근 권한
+
+## 설치
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp config.example.yml config.yml
+```
+
+`config.yml`의 각 profile에서 인증정보와 hostname suffix를 환경에 맞게 수정합니다.
+
+```yaml
+example_gpu:
+  auth:
+    username: YOUR_REDFISH_USERNAME
+    password: YOUR_REDFISH_PASSWORD
+  suffix: -ipmi
+```
+
+실제 `config.yml`에는 인증정보가 있으므로 Git 또는 외부 공유 파일에 포함하지 마십시오. 다른 위치의 설정은 `REDFISH_CONFIG` 환경변수로 지정할 수 있습니다.
+
+## 실행
+
+```bash
+python redfish_exporter.py
+```
+
+다른 설정 파일이나 포트를 사용할 경우:
+
+```bash
+REDFISH_CONFIG=/secure/path/config.yml python redfish_exporter.py --port 9640
+```
+
+## 확인
+
+Exporter 상태 확인:
+
+```bash
+curl http://127.0.0.1:9640/
+```
+
+단일 collector 수집:
+
+```bash
+curl "http://127.0.0.1:9640/system?target=SERVER_NAME&code=example_gpu&metric_mode=stable"
+```
+
+여러 collector 통합 수집:
+
+```bash
+curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=example_gpu&metric_mode=stable"
+```
+
+`target`에는 `suffix`를 붙이지 않은 서버 이름을 전달합니다. 예를 들어 target이 `gpu001`이고 suffix가 `-ipmi`이면 exporter는 `https://gpu001-ipmi`에 접속합니다.
+
+## 주요 동작
+
+- 선택된 collector를 한 scrape 안에서 비동기로 실행
+- BMC별 동시 요청 수 제한
+- 같은 scrape에서 동일 Redfish path 응답 공유
+- collection 응답에 포함된 member 데이터 재사용
+- 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존
+- `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공
+- 오래된 이벤트 로그의 반복 저장 방지
+
+## 상태 코드
+
+| 값 | 의미 |
+|---:|---|
+| 0 | OK, Enabled, Operable, Normal, LinkUp |
+| 1 | Critical, Degraded, Error, LinkDown |
+| 2 | Warning, Starting, Training |
+| 5 | Unknown |
+| 6 | Absent, Disabled |
+| 7 | PresentUnused |
+| 99 | Redfish GET 실패 |
+| 100 | 빈 응답 |
+| 500 | 매핑되지 않은 상태 |
+
+## 보안 참고
+
+- 모니터링 전용 최소 권한 BMC 계정을 사용하십시오.
+- `config.yml` 권한을 제한하십시오(예: `chmod 600 config.yml`).
+- Exporter 포트는 필요한 모니터링 서버에서만 접근하도록 제한하십시오.
+- 현재 Redfish client는 사설 BMC 인증서를 고려해 TLS 인증서 검증을 비활성화합니다. 신뢰 가능한 CA를 사용하는 환경에서는 코드의 `verify` 설정을 강화하는 것이 좋습니다.
+

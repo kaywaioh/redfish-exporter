@@ -1,0 +1,1452 @@
+# NVIDIA HGX B200 GPU 서버용 Redfish exporter 설정
+# 낮은 부하와 Grafana 시각화를 기준으로 구성
+
+listen_port: 9640
+# 프로세스 수는 유지하고 통합 수집에 필요한 I/O 처리 여유만 확보
+exporter_workers: 4
+threadpool_tokens: 24
+
+# ============================================================================
+# NVIDIA HGX B200 GPU 서버 설정
+# ============================================================================
+example_gpu:
+  auth:
+    username: YOUR_REDFISH_USERNAME
+    password: YOUR_REDFISH_PASSWORD
+  suffix: -ipmi
+  # 대상별 Redfish BMC 동시 요청 수 제한
+  request_concurrency: 2
+  # 60초 수집이 겹치지 않도록 BMC 요청은 30초 안에 종료
+  request_timeout_seconds: 30
+  # 다음 60초 수집이 재시도 역할을 하므로 같은 주기 내 재시도는 생략
+  request_retries: 0
+  retry_backoff_seconds: 1.0
+  # 최근 1시간 이벤트만 저장하여 과거 로그 쓰기 오류 방지
+  event_max_age_seconds: 3600
+  event_future_tolerance_seconds: 300
+  enable_ping_check: false
+  # 각 모듈이 인증 실패를 보고하므로 수집 전 서비스 루트 확인은 생략
+  probe_service_root: false
+  metric_mode: stable
+
+  # 8GPU OOB 테스트용 공통 형식
+  # 전체 수집 중복을 막기 위해 모듈 밖에 정의
+  # Telegraf에서는 필요한 모듈만 선택
+  templates:
+    gpu_chassis: &gpu_chassis_template
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_HealthRollup
+            path: [Status, HealthRollup]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+
+    gpu_identity: &gpu_identity_template
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_HealthRollup
+            path: [Status, HealthRollup]
+          - name: Status_State
+            path: [Status, State]
+          - name: OperatingSpeedMHz
+            path: [OperatingSpeedMHz]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ProcessorType
+            path: [ProcessorType]
+          - name: Model
+            path: [Model]
+          - name: FirmwareVersion
+            path: [FirmwareVersion]
+          - name: UUID
+            path: [UUID]
+
+    gpu_environment: &gpu_environment_template
+      metrics:
+        values:
+          - name: PowerWatts
+            path: [PowerWatts, Reading]
+            type: gauge
+          - name: TemperatureCelsius
+            path: [TemperatureCelsius, Reading]
+            type: gauge
+
+    gpu_processor_metrics: &gpu_processor_metrics_template
+      metrics:
+        values:
+          - name: BandwidthPercent
+            path: [BandwidthPercent]
+            type: gauge
+          - name: SMUtilizationPercent
+            path: [Oem, Nvidia, SMUtilizationPercent]
+            type: gauge
+          - name: SMActivityPercent
+            path: [Oem, Nvidia, SMActivityPercent]
+            type: gauge
+          - name: SMOccupancyPercent
+            path: [Oem, Nvidia, SMOccupancyPercent]
+            type: gauge
+          - name: TensorCoreActivityPercent
+            path: [Oem, Nvidia, TensorCoreActivityPercent]
+            type: gauge
+          - name: OperatingSpeedMHz
+            path: [OperatingSpeedMHz]
+            type: gauge
+          - name: CorrectableECCErrorCount
+            path: [CacheMetricsTotal, LifeTime, CorrectableECCErrorCount]
+            type: gauge
+          - name: UncorrectableECCErrorCount
+            path: [CacheMetricsTotal, LifeTime, UncorrectableECCErrorCount]
+            type: gauge
+          - name: PCIeCorrectableErrorCount
+            path: [PCIeErrors, CorrectableErrorCount]
+            type: gauge
+          - name: PCIeNonFatalErrorCount
+            path: [PCIeErrors, NonFatalErrorCount]
+            type: gauge
+          - name: PCIeFatalErrorCount
+            path: [PCIeErrors, FatalErrorCount]
+            type: gauge
+          - name: PCIeReplayCount
+            path: [PCIeErrors, ReplayCount]
+            type: gauge
+          - name: ThermalThrottleDurationSeconds
+            path: [ThermalLimitThrottleDuration]
+            type: duration_seconds
+          - name: PowerThrottleDurationSeconds
+            path: [PowerLimitThrottleDuration]
+            type: duration_seconds
+          - name: HardwareThrottleDurationSeconds
+            path: [Oem, Nvidia, HardwareViolationThrottleDuration]
+            type: duration_seconds
+          - name: SoftwareThrottleDurationSeconds
+            path: [Oem, Nvidia, GlobalSoftwareViolationThrottleDuration]
+            type: duration_seconds
+
+    gpu_memory_metrics: &gpu_memory_metrics_template
+      metrics:
+        values:
+          - name: CapacityUtilizationPercent
+            path: [CapacityUtilizationPercent]
+            type: gauge
+          - name: BandwidthPercent
+            path: [BandwidthPercent]
+            type: gauge
+          - name: CorrectableECCErrorCount
+            path: [LifeTime, CorrectableECCErrorCount]
+            type: gauge
+          - name: UncorrectableECCErrorCount
+            path: [LifeTime, UncorrectableECCErrorCount]
+            type: gauge
+          - name: OperatingSpeedMHz
+            path: [OperatingSpeedMHz]
+            type: gauge
+
+    gpu_hbm_memory_metrics: &gpu_hbm_memory_metrics_template
+      metrics:
+        values:
+          - name: CapacityUtilizationPercent
+            path: [CapacityUtilizationPercent]
+            type: gauge
+          - name: BandwidthPercent
+            path: [BandwidthPercent]
+            type: gauge
+          - name: CorrectableECCErrorCount
+            path: [LifeTime, CorrectableECCErrorCount]
+            type: gauge
+          - name: UncorrectableECCErrorCount
+            path: [LifeTime, UncorrectableECCErrorCount]
+            type: gauge
+          - name: CorrectableRowRemappingCount
+            path: [Oem, Nvidia, RowRemapping, CorrectableRowRemappingCount]
+            type: gauge
+          - name: UncorrectableRowRemappingCount
+            path: [Oem, Nvidia, RowRemapping, UncorrectableRowRemappingCount]
+            type: gauge
+          - name: NoAvailabilityBankCount
+            path: [Oem, Nvidia, RowRemapping, NoAvailabilityBankCount]
+            type: gauge
+          - name: PartialAvailabilityBankCount
+            path: [Oem, Nvidia, RowRemapping, PartialAvailabilityBankCount]
+            type: gauge
+
+    gpu_sensors: &gpu_sensors_template
+      iterate: Members
+      # 지원 BMC에서는 $expand로 센서별 추가 요청 제거
+      prefer_expanded_members: true
+      metrics:
+        values:
+          - name: Reading
+            path: [Reading]
+            type: gauge
+          - name: Status_Health
+            path: [Status, Health]
+          - name: UpperCautionReading
+            path: [Thresholds, UpperCaution, Reading]
+            type: gauge
+          - name: UpperCriticalReading
+            path: [Thresholds, UpperCritical, Reading]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: ReadingType
+            path: [ReadingType]
+          - name: ReadingUnits
+            path: [ReadingUnits]
+          - name: PhysicalContext
+            path: [PhysicalContext]
+
+    nvlink_endpoint: &nvlink_endpoint_template
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+
+    nvlink_ports: &nvlink_ports_template
+      iterate: Members
+      # 148개 포트를 $expand 한 번으로 우선 수집
+      prefer_expanded_members: true
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: LinkStatus
+            path: [LinkStatus]
+          - name: CurrentSpeedGbps
+            path: [CurrentSpeedGbps]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: PortProtocol
+            path: [PortProtocol]
+          - name: PortType
+            path: [PortType]
+
+  metrics:
+    # ------------------------------------------------------------------------
+    # 1. 호스트 시스템 기본 정보
+    # ------------------------------------------------------------------------
+    system: &system
+      base_path: /redfish/v1/Systems/1
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: PowerState
+            path: [PowerState]
+        labels:
+          - name: Model
+            path: [Model]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: SerialNumber
+            path: [SerialNumber]
+          - name: BiosVersion
+            path: [BiosVersion]
+          - name: HostName
+            path: [HostName]
+
+    # ------------------------------------------------------------------------
+    # 2. HGX 베이스보드 전체 상태
+    # ------------------------------------------------------------------------
+    hgx_baseboard:
+      base_path: /redfish/v1/Systems/HGX_Baseboard_0
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: PowerState
+            path: [PowerState]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: SystemType
+            path: [SystemType]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+
+    # ------------------------------------------------------------------------
+    # 3. HGX 섀시 상태
+    # ------------------------------------------------------------------------
+    hgx_chassis:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+          - name: PartNumber
+            path: [PartNumber]
+
+    # ------------------------------------------------------------------------
+    # 4. HGX BMC 섀시 상태
+    # ------------------------------------------------------------------------
+    hgx_bmc:
+      base_path: /redfish/v1/Chassis/HGX_BMC_0
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+
+    # ------------------------------------------------------------------------
+    # 5. GPU 카드별 상태
+    # 8개 GPU: HGX_GPU_SXM_1 ~ HGX_GPU_SXM_8
+    # ------------------------------------------------------------------------
+    gpu_cards:
+      base_path: /redfish/v1/Chassis
+      # 섀시 목록에서 GPU_SXM 항목만 선택
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+          - name: PartNumber
+            path: [PartNumber]
+
+    # ------------------------------------------------------------------------
+    # 6. GPU 프로세서 상세 정보
+    # /redfish/v1/Systems/HGX_Baseboard_0/Processors
+    # ------------------------------------------------------------------------
+    gpu_processors:
+      base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ProcessorType
+            path: [ProcessorType]
+          - name: Model
+            path: [Model]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: SerialNumber
+            path: [SerialNumber]
+          - name: UUID
+            path: [UUID]
+          - name: FirmwareVersion
+            path: [FirmwareVersion]
+
+    # 긴급: FPGA를 제외한 GPU 프로세서 개수를 한 번의 요청으로 확인
+    gpu_presence_summary:
+      base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors
+      collection_count_only: true
+      collection_field: Members
+      collection_member_pattern: '/GPU_SXM_[0-9]+$'
+      expected_member_count: 8
+
+    # ------------------------------------------------------------------------
+    # 7. GPU 메모리
+    # ------------------------------------------------------------------------
+    gpu_memory:
+      base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: CapacityMiB
+            path: [CapacityMiB]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: MemoryType
+            path: [MemoryType]
+          - name: Manufacturer
+            path: [Manufacturer]
+
+    # ------------------------------------------------------------------------
+    # 8. HGX 섀시 센서
+    # /redfish/v1/Chassis/HGX_Chassis_0/Sensors
+    # ------------------------------------------------------------------------
+    hgx_sensors:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/Sensors
+      iterate: Members
+      prefer_expanded_members: true
+      metrics:
+        values:
+          - name: Reading
+            path: [Reading]
+            type: gauge
+          - name: Status_Health
+            path: [Status, Health]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: ReadingType
+            path: [ReadingType]
+          - name: ReadingUnits
+            path: [ReadingUnits]
+          - name: PhysicalContext
+            path: [PhysicalContext]
+
+    # ------------------------------------------------------------------------
+    # 9. GPU 전체 전력 제어
+    # /redfish/v1/Chassis/HGX_Chassis_0/Controls/TotalGPU_Power_0
+    # ------------------------------------------------------------------------
+    gpu_total_power:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/Controls/TotalGPU_Power_0
+      metrics:
+        values:
+          - name: ControlMode
+            path: [ControlMode]
+          - name: SetPoint
+            path: [SetPoint]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: ControlType
+            path: [ControlType]
+
+    # ------------------------------------------------------------------------
+    # 10. 물리 PSU 및 HGX 내부 전원 리소스
+    # ------------------------------------------------------------------------
+    # 섀시에 장착된 물리 PSU 1~6 개수
+    physical_power_supply_summary:
+      base_path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies
+      collection_count_only: true
+      collection_field: Members
+      expected_member_count: 6
+      static_labels:
+        Chassis_ID: "1"
+
+    # 섀시에 장착된 물리 PSU 1~6 상세 상태
+    physical_power_supplies:
+      base_path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies
+      iterate: Members
+      prefer_expanded_members: true
+      max_entries: 6
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: PowerCapacityWatts
+            path: [PowerCapacityWatts]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: Model
+            path: [Model]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: SerialNumber
+            path: [SerialNumber]
+          - name: PartNumber
+            path: [PartNumber]
+
+    # HGX 내부 HSC 전원 하위 시스템
+    hgx_power_subsystem:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/PowerSubsystem
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+
+    # HGX 내부 HSC_0~HSC_9 및 StandbyHSC_0
+    hgx_power_supplies:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/PowerSubsystem/PowerSupplies
+      iterate: Members
+      prefer_expanded_members: true
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: PowerInputWatts
+            path: [PowerInputWatts]
+            type: gauge
+          - name: PowerOutputWatts
+            path: [PowerOutputWatts]
+            type: gauge
+          - name: LineInputVoltage
+            path: [LineInputVoltage]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+
+    # ------------------------------------------------------------------------
+    # 11. HGX 열 관리
+    # ------------------------------------------------------------------------
+    hgx_thermal:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/ThermalSubsystem/ThermalMetrics
+      iterate_field: TemperatureReadingsCelsius
+      metrics:
+        values:
+          - name: TemperatureCelsius
+            path: [Reading]
+            type: gauge
+        labels:
+          - name: DeviceName
+            path: [DeviceName]
+          - name: PhysicalContext
+            path: [PhysicalContext]
+
+    # CPU 상태 패널용 BMC 온도
+    bmc_thermal:
+      base_path: /redfish/v1/Chassis/HGX_BMC_0/ThermalSubsystem/ThermalMetrics
+      iterate_field: TemperatureReadingsCelsius
+      metrics:
+        values:
+          - name: TemperatureCelsius
+            path: [Reading]
+            type: gauge
+        labels:
+          - name: DeviceName
+            path: [DeviceName]
+          - name: PhysicalContext
+            path: [PhysicalContext]
+
+    # ------------------------------------------------------------------------
+    # 12. HGX 팬
+    # ------------------------------------------------------------------------
+    hgx_fans:
+      base_path: /redfish/v1/Chassis/HGX_Chassis_0/ThermalSubsystem/Fans
+      iterate: Members
+      prefer_expanded_members: true
+      # 현 BMC는 팬 상세가 비어 있으므로 항목 개수만 확인
+      collection_count_only: true
+      collection_field: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: SpeedPercent
+            path: [SpeedPercent, Reading]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+
+    # ------------------------------------------------------------------------
+    # 13. NVLink 스위치
+    # HGX_NVSwitch_0, HGX_NVSwitch_1, ...
+    # ------------------------------------------------------------------------
+    nvswitch:
+      base_path: /redfish/v1/Chassis/HGX_NVSwitch_0
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+
+    # 긴급: 두 NVSwitch의 종합 상태로 패브릭 상태 확인
+    nvswitch_0_health:
+      base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_0
+      static_labels: {NVSwitch_ID: "0"}
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_HealthRollup
+            path: [Status, HealthRollup]
+          - name: Status_State
+            path: [Status, State]
+
+    nvswitch_1_health:
+      base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_1
+      static_labels: {NVSwitch_ID: "1"}
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_HealthRollup
+            path: [Status, HealthRollup]
+          - name: Status_State
+            path: [Status, State]
+
+    # ------------------------------------------------------------------------
+    # 14. FPGA
+    # ------------------------------------------------------------------------
+    fpga:
+      base_path: /redfish/v1/Chassis/HGX_FPGA_0
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: ChassisType
+            path: [ChassisType]
+          - name: Model
+            path: [Model]
+
+    # ------------------------------------------------------------------------
+    # 14-1. 8GPU 검증용 개별 GPU 대역외 모듈
+    # ------------------------------------------------------------------------
+    gpu_chassis_1: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_1, static_labels: {GPU_ID: "1"}}
+    gpu_chassis_2: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_2, static_labels: {GPU_ID: "2"}}
+    gpu_chassis_3: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_3, static_labels: {GPU_ID: "3"}}
+    gpu_chassis_4: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_4, static_labels: {GPU_ID: "4"}}
+    gpu_chassis_5: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_5, static_labels: {GPU_ID: "5"}}
+    gpu_chassis_6: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_6, static_labels: {GPU_ID: "6"}}
+    gpu_chassis_7: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_7, static_labels: {GPU_ID: "7"}}
+    gpu_chassis_8: {<<: *gpu_chassis_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_8, static_labels: {GPU_ID: "8"}}
+
+    gpu_identity_1: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_1, static_labels: {GPU_ID: "1"}}
+    gpu_identity_2: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_2, static_labels: {GPU_ID: "2"}}
+    gpu_identity_3: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_3, static_labels: {GPU_ID: "3"}}
+    gpu_identity_4: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_4, static_labels: {GPU_ID: "4"}}
+    gpu_identity_5: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_5, static_labels: {GPU_ID: "5"}}
+    gpu_identity_6: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_6, static_labels: {GPU_ID: "6"}}
+    gpu_identity_7: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_7, static_labels: {GPU_ID: "7"}}
+    gpu_identity_8: {<<: *gpu_identity_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_8, static_labels: {GPU_ID: "8"}}
+
+    gpu_environment_1: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_1/EnvironmentMetrics, static_labels: {GPU_ID: "1"}}
+    gpu_environment_2: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_2/EnvironmentMetrics, static_labels: {GPU_ID: "2"}}
+    gpu_environment_3: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_3/EnvironmentMetrics, static_labels: {GPU_ID: "3"}}
+    gpu_environment_4: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_4/EnvironmentMetrics, static_labels: {GPU_ID: "4"}}
+    gpu_environment_5: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_5/EnvironmentMetrics, static_labels: {GPU_ID: "5"}}
+    gpu_environment_6: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_6/EnvironmentMetrics, static_labels: {GPU_ID: "6"}}
+    gpu_environment_7: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_7/EnvironmentMetrics, static_labels: {GPU_ID: "7"}}
+    gpu_environment_8: {<<: *gpu_environment_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_8/EnvironmentMetrics, static_labels: {GPU_ID: "8"}}
+
+    gpu_processor_metrics_1: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_1/ProcessorMetrics, static_labels: {GPU_ID: "1"}}
+    gpu_processor_metrics_2: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_2/ProcessorMetrics, static_labels: {GPU_ID: "2"}}
+    gpu_processor_metrics_3: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_3/ProcessorMetrics, static_labels: {GPU_ID: "3"}}
+    gpu_processor_metrics_4: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_4/ProcessorMetrics, static_labels: {GPU_ID: "4"}}
+    gpu_processor_metrics_5: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_5/ProcessorMetrics, static_labels: {GPU_ID: "5"}}
+    gpu_processor_metrics_6: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_6/ProcessorMetrics, static_labels: {GPU_ID: "6"}}
+    gpu_processor_metrics_7: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_7/ProcessorMetrics, static_labels: {GPU_ID: "7"}}
+    gpu_processor_metrics_8: {<<: *gpu_processor_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_8/ProcessorMetrics, static_labels: {GPU_ID: "8"}}
+
+    gpu_memory_metrics_1: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_1/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "1"}}
+    gpu_memory_metrics_2: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_2/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "2"}}
+    gpu_memory_metrics_3: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_3/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "3"}}
+    gpu_memory_metrics_4: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_4/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "4"}}
+    gpu_memory_metrics_5: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_5/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "5"}}
+    gpu_memory_metrics_6: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_6/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "6"}}
+    gpu_memory_metrics_7: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_7/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "7"}}
+    gpu_memory_metrics_8: {<<: *gpu_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_8/MemorySummary/MemoryMetrics, static_labels: {GPU_ID: "8"}}
+
+    gpu_hbm_memory_metrics_1: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_1_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "1"}}
+    gpu_hbm_memory_metrics_2: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_2_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "2"}}
+    gpu_hbm_memory_metrics_3: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_3_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "3"}}
+    gpu_hbm_memory_metrics_4: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_4_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "4"}}
+    gpu_hbm_memory_metrics_5: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_5_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "5"}}
+    gpu_hbm_memory_metrics_6: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_6_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "6"}}
+    gpu_hbm_memory_metrics_7: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_7_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "7"}}
+    gpu_hbm_memory_metrics_8: {<<: *gpu_hbm_memory_metrics_template, base_path: /redfish/v1/Systems/HGX_Baseboard_0/Memory/GPU_SXM_8_DRAM_0/MemoryMetrics, static_labels: {GPU_ID: "8"}}
+
+    gpu_sensors_1: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_1/Sensors, static_labels: {GPU_ID: "1"}}
+    gpu_sensors_2: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_2/Sensors, static_labels: {GPU_ID: "2"}}
+    gpu_sensors_3: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_3/Sensors, static_labels: {GPU_ID: "3"}}
+    gpu_sensors_4: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_4/Sensors, static_labels: {GPU_ID: "4"}}
+    gpu_sensors_5: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_5/Sensors, static_labels: {GPU_ID: "5"}}
+    gpu_sensors_6: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_6/Sensors, static_labels: {GPU_ID: "6"}}
+    gpu_sensors_7: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_7/Sensors, static_labels: {GPU_ID: "7"}}
+    gpu_sensors_8: {<<: *gpu_sensors_template, base_path: /redfish/v1/Chassis/HGX_GPU_SXM_8/Sensors, static_labels: {GPU_ID: "8"}}
+
+    nvlink_endpoint_1: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_1, static_labels: {GPU_ID: "1"}}
+    nvlink_endpoint_2: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_2, static_labels: {GPU_ID: "2"}}
+    nvlink_endpoint_3: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_3, static_labels: {GPU_ID: "3"}}
+    nvlink_endpoint_4: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_4, static_labels: {GPU_ID: "4"}}
+    nvlink_endpoint_5: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_5, static_labels: {GPU_ID: "5"}}
+    nvlink_endpoint_6: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_6, static_labels: {GPU_ID: "6"}}
+    nvlink_endpoint_7: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_7, static_labels: {GPU_ID: "7"}}
+    nvlink_endpoint_8: {<<: *nvlink_endpoint_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Endpoints/GPU_SXM_8, static_labels: {GPU_ID: "8"}}
+
+    nvlink_switch0_ports: {<<: *nvlink_ports_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_0/Ports, static_labels: {NVSwitch_ID: "0"}}
+    nvlink_switch1_ports: {<<: *nvlink_ports_template, base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_1/Ports, static_labels: {NVSwitch_ID: "1"}}
+
+    # 운영 감사용: 포트 148개를 개별 조회하지 않고 목록 개수만 확인
+    nvlink_switch0_ports_summary:
+      base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_0/Ports
+      collection_count_only: true
+      collection_field: Members
+      static_labels: {NVSwitch_ID: "0"}
+
+    nvlink_switch1_ports_summary:
+      base_path: /redfish/v1/Fabrics/HGX_NVLinkFabric_0/Switches/NVSwitch_1/Ports
+      collection_count_only: true
+      collection_field: Members
+      static_labels: {NVSwitch_ID: "1"}
+
+    # ------------------------------------------------------------------------
+    # 14-2. Redfish 원격 측정 집계 보고서
+    # 다수 개별 URL을 BMC 집계 보고서 한 번으로 대체
+    # ------------------------------------------------------------------------
+    telemetry_gpu_processor:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_ProcessorMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      require_gpu_id: true
+      metric_names:
+        - BandwidthPercent
+        - SMUtilizationPercent
+        - SMActivityPercent
+        - SMOccupancyPercent
+        - TensorCoreActivityPercent
+        - OperatingSpeedMHz
+        - CorrectableECCErrorCount
+        - UncorrectableECCErrorCount
+        - CorrectableErrorCount
+        - NonFatalErrorCount
+        - FatalErrorCount
+        - ReplayCount
+        - ThermalLimitThrottleDuration
+        - PowerLimitThrottleDuration
+        - HardwareViolationThrottleDuration
+        - GlobalSoftwareViolationThrottleDuration
+      metric_label_extractors:
+        GPU_ID: 'GPU_SXM_(\d+)'
+      metric_aliases:
+        CorrectableErrorCount: PCIeCorrectableErrorCount
+        NonFatalErrorCount: PCIeNonFatalErrorCount
+        FatalErrorCount: PCIeFatalErrorCount
+        ReplayCount: PCIeReplayCount
+        ThermalLimitThrottleDuration: ThermalThrottleDurationSeconds
+        PowerLimitThrottleDuration: PowerThrottleDurationSeconds
+        HardwareViolationThrottleDuration: HardwareThrottleDurationSeconds
+        GlobalSoftwareViolationThrottleDuration: SoftwareThrottleDurationSeconds
+
+    telemetry_gpu_memory:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_MemoryMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      require_gpu_id: true
+      metric_names:
+        - CapacityUtilizationPercent
+        - BandwidthPercent
+        - OperatingSpeedMHz
+        - CorrectableECCErrorCount
+        - UncorrectableECCErrorCount
+        - CorrectableRowRemappingCount
+        - UncorrectableRowRemappingCount
+        - HighAvailabilityBankCount
+        - LowAvailabilityBankCount
+        - MaxAvailabilityBankCount
+        - NoAvailabilityBankCount
+        - PartialAvailabilityBankCount
+      metric_label_extractors:
+        GPU_ID: 'GPU_SXM_(\d+)'
+
+    telemetry_platform_environment:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_PlatformEnvironmentMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      # 이 보고서는 센서 ID를 메트릭 속성으로 제공
+      metric_name_rules:
+        - pattern: '/Sensors/[^/#]*_Power_[0-9]+$'
+          name: PowerWatts
+        - pattern: '/Sensors/[^/#]*_Temp_[0-9]+$'
+          name: TemperatureCelsius
+        - pattern: '/Sensors/[^/#]*_Energy_[0-9]+$'
+          name: EnergyJoules
+      # 알 수 없는 센서도 센서 ID와 함께 보존
+      unmatched_metric_name: Reading
+      metric_names:
+        - PowerWatts
+        - TemperatureCelsius
+        - EnergyJoules
+        - Reading
+        - UpperCautionReading
+        - UpperCriticalReading
+        - PowerInputWatts
+        - PowerOutputWatts
+        - LineInputVoltage
+        - SpeedPercent
+        - TemperatureSummaryCelsius
+      metric_label_extractors:
+        GPU_ID: 'GPU_SXM_(\d+)'
+        NVSwitch_ID: 'NVSwitch_(\d+)'
+        Chassis_ID: '/Chassis/([^/#]+)'
+        Sensor_ID: '/Sensors/([^/#]+)'
+        PowerSupply_ID: '/PowerSupplies/([^/#]+)'
+
+    telemetry_nvlink_switch:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_NVSwitchMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      metric_label_extractors:
+        NVSwitch_ID: 'NVSwitch_(\d+)'
+
+    telemetry_nvlink_ports:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_NVSwitchPortMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      metric_names:
+        - CurrentSpeedGbps
+        - LinkStatus
+        - TXBytes
+        - RXBytes
+        - TXNoProtocolBytes
+        - RXNoProtocolBytes
+      metric_status_names:
+        - LinkStatus
+      metric_label_extractors:
+        NVSwitch_ID: 'NVSwitch_(\d+)'
+        Port_ID: '/Ports/([^/#]+)'
+
+    # 긴급: 같은 집계 보고서에서 링크 상태만 저장
+    telemetry_nvlink_ports_health:
+      base_path: /redfish/v1/TelemetryService/MetricReports/HGX_NVSwitchPortMetrics_0
+      iterate_field: MetricValues
+      metric_report: true
+      metric_names:
+        - LinkStatus
+      metric_status_names:
+        - LinkStatus
+      metric_label_extractors:
+        NVSwitch_ID: 'NVSwitch_(\d+)'
+        Port_ID: '/Ports/([^/#]+)'
+
+    # ------------------------------------------------------------------------
+    # 15. 시스템 하드웨어 이벤트 로그
+    # 부하를 줄이기 위해 최근 항목만 수집
+    # 일반 수집 주기는 5~10분 권장
+    # 관리자 경로를 우선 사용하며 시스템 경로는 장비별로 다를 수 있음
+    # ------------------------------------------------------------------------
+    system_event_log: &system_event_log
+      base_path: /redfish/v1/Systems/1/LogServices/Log1/Entries
+      iterate: Members
+      max_entries: 10  # 최근 10개 엔트리만 수집
+      use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: EntryType
+            path: [EntryType]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: SensorType
+            path: [SensorType]
+          - name: SensorNumber
+            path: [SensorNumber]
+
+    # ------------------------------------------------------------------------
+    # 15-1. HGX 베이스보드 GPU 이벤트 로그
+    # ------------------------------------------------------------------------
+    hgx_event_log: &hgx_event_log
+      base_path: /redfish/v1/Systems/HGX_Baseboard_0/LogServices/EventLog/Entries
+      iterate: Members
+      max_entries: 10  # 최근 10개 엔트리만 수집 (1000개+ 수집시 타임아웃 발생)
+      use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용 (개별 HTTP 요청 없음)
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: EntryType
+            path: [EntryType]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: MessageArgs
+            path: [MessageArgs, 0]
+
+    # ------------------------------------------------------------------------
+    # 15-2. BMC 관리자 이벤트 로그
+    # ------------------------------------------------------------------------
+    manager_event_log: &manager_event_log
+      base_path: /redfish/v1/Managers/1/LogServices/Log1/Entries
+      iterate: Members
+      max_entries: 10  # 최근 10개 엔트리만 수집
+      use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: EntryType
+            path: [EntryType]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: OemRecordFormat
+            path: [OemRecordFormat]
+
+    # 기존 관리자 경로는 호환성을 위해 유지
+    bmc_event_log:
+      base_path: /redfish/v1/Managers/HGX_BMC_0/LogServices/EventLog/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+
+    # ------------------------------------------------------------------------
+    # 15-3. GPU별 XID 오류 로그
+    # 각 GPU의 XID 로그를 개별적으로 수집
+    # ------------------------------------------------------------------------
+    gpu_xid_1:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_1/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "1"
+
+    gpu_xid_2:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_2/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "2"
+
+    gpu_xid_3:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_3/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "3"
+
+    gpu_xid_4:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_4/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "4"
+
+    gpu_xid_5:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_5/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "5"
+
+    gpu_xid_6:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_6/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "6"
+
+    gpu_xid_7:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_7/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "7"
+
+    gpu_xid_8:
+      base_path: /redfish/v1/Chassis/HGX_GPU_SXM_8/LogServices/XID/Entries
+      iterate: Members
+      max_entries: 10
+      use_embedded_data: true
+      sample_timestamp_path: [Created]
+      metrics:
+        values:
+          - name: Severity
+            path: [Severity]
+            type: status
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Created
+            path: [Created]
+          - name: Message
+            path: [Message]
+          - name: MessageId
+            path: [MessageId]
+          - name: GPU_ID
+            value: "8"
+
+    # ------------------------------------------------------------------------
+    # 16. 호스트 프로세서
+    # ------------------------------------------------------------------------
+    processors: &processors
+      base_path: /redfish/v1/Systems/1/Processors
+      iterate: Members
+      prefer_expanded_members: true
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Socket
+            path: [Socket]
+          - name: Model
+            path: [Model]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: TotalCores
+            path: [TotalCores]
+          - name: TotalThreads
+            path: [TotalThreads]
+          - name: MaxSpeedMHz
+            path: [MaxSpeedMHz]
+
+    # ------------------------------------------------------------------------
+    # 17. 호스트 메모리
+    # ------------------------------------------------------------------------
+    memory: &memory
+      base_path: /redfish/v1/Systems/1/Memory
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: CapacityMiB
+            path: [CapacityMiB]
+            type: gauge
+        labels:
+          - name: Id
+            path: [Id]
+          - name: DeviceLocator
+            path: [DeviceLocator]
+          - name: MemoryType
+            path: [MemoryType]
+          - name: Manufacturer
+            path: [Manufacturer]
+          - name: OperatingSpeedMhz
+            path: [OperatingSpeedMhz]
+
+    # ------------------------------------------------------------------------
+    # 18. 호스트 온도
+    # ------------------------------------------------------------------------
+    thermal: &thermal
+      base_path: /redfish/v1/Chassis/1/Thermal
+      iterate_field: Temperatures
+      metrics:
+        values:
+          - name: ReadingCelsius
+            path: [ReadingCelsius]
+            type: gauge
+          - name: Status_Health
+            path: [Status, Health]
+        labels:
+          - name: MemberId
+            path: [MemberId]
+          - name: Name
+            path: [Name]
+          - name: UpperThresholdCritical
+            path: [UpperThresholdCritical]
+
+    # ------------------------------------------------------------------------
+    # 19. 호스트 팬
+    # 총 25개: 시스템 팬(FAN1~15), PSU 팬(PS1~6), 메인보드 팬(MB FAN1~4)
+    # ------------------------------------------------------------------------
+    fans: &fans
+      base_path: /redfish/v1/Chassis/1/Thermal
+      iterate_field: Fans
+      metrics:
+        values:
+          - name: Reading
+            path: [Reading]
+            type: gauge
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: LowerThresholdCritical
+            path: [LowerThresholdCritical]
+            type: gauge
+          - name: UpperThresholdCritical
+            path: [UpperThresholdCritical]
+            type: gauge
+        labels:
+          - name: MemberId
+            path: [MemberId]
+          - name: Name
+            path: [Name]
+          - name: PhysicalContext
+            path: [PhysicalContext]
+          - name: ReadingUnits
+            path: [ReadingUnits]
+          - name: SensorNumber
+            path: [SensorNumber]
+
+    # ------------------------------------------------------------------------
+    # 20. 호스트 전력 제어
+    # ------------------------------------------------------------------------
+    power_control: &power_control
+      base_path: /redfish/v1/Chassis/1/Power
+      iterate_field: PowerControl
+      metrics:
+        values:
+          - name: PowerConsumedWatts
+            path: [PowerConsumedWatts]
+            type: gauge
+          - name: Status_Health
+            path: [Status, Health]
+        labels:
+          - name: MemberId
+            path: [MemberId]
+          - name: Name
+            path: [Name]
+
+    # ------------------------------------------------------------------------
+    # 21. 호스트 전압
+    # ------------------------------------------------------------------------
+    voltages: &voltages
+      base_path: /redfish/v1/Chassis/1/Power
+      iterate_field: Voltages
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: ReadingVolts
+            path: [ReadingVolts]
+            type: gauge
+        labels:
+          - name: MemberId
+            path: [MemberId]
+          - name: Name
+            path: [Name]
+          - name: SensorNumber
+            path: [SensorNumber]
+          - name: UpperThresholdCritical
+            path: [UpperThresholdCritical]
+
+    # ------------------------------------------------------------------------
+    # 22. 호스트 전원 공급 장치
+    # ------------------------------------------------------------------------
+    powersupplies: &powersupplies
+      base_path: /redfish/v1/Chassis/1/Power
+      iterate_field: PowerSupplies
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+          - name: LineInputVoltage
+            path: [LineInputVoltage]
+            type: gauge
+          - name: PowerInputWatts
+            path: [PowerInputWatts]
+            type: gauge
+          - name: PowerOutputWatts
+            path: [PowerOutputWatts]
+            type: gauge
+        labels:
+          - name: MemberId
+            path: [MemberId]
+          - name: Model
+            path: [Model]
+          - name: SerialNumber
+            path: [SerialNumber]
+
+    # ------------------------------------------------------------------------
+    # 23. 이더넷 인터페이스
+    # ------------------------------------------------------------------------
+    ethernetinterfaces: &ethernetinterfaces
+      base_path: /redfish/v1/Systems/1/EthernetInterfaces
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: LinkStatus
+            path: [LinkStatus]
+          - name: MACAddress
+            path: [MACAddress]
+          - name: SpeedMbps
+            path: [SpeedMbps]
+
+    # ------------------------------------------------------------------------
+    # 24. 펌웨어 목록
+    # ------------------------------------------------------------------------
+    firmware: &firmware
+      base_path: /redfish/v1/UpdateService/FirmwareInventory
+      iterate: Members
+      metrics:
+        values:
+          - name: Status_Health
+            path: [Status, Health]
+          - name: Status_State
+            path: [Status, State]
+        labels:
+          - name: Id
+            path: [Id]
+          - name: Name
+            path: [Name]
+          - name: Version
+            path: [Version]
+
+    # ------------------------------------------------------------------------
+    # 25. 이벤트 로그
+    # ------------------------------------------------------------------------
+    system_event_log: *system_event_log
+    hgx_event_log: *hgx_event_log
+    manager_event_log: *manager_event_log
+
+# ============================================================================
+# 일반 CPU 서버 설정
+# ============================================================================
+example_cpu:
+  auth:
+    username: YOUR_REDFISH_USERNAME
+    password: YOUR_REDFISH_PASSWORD
+  suffix: ''
+
+  metrics:
+    system: *system
+    processors: *processors
+    memory: *memory
+    thermal: *thermal
+    fans: *fans
+    power_control: *power_control
+    voltages: *voltages
+    powersupplies: *powersupplies
+    system_event_log: *system_event_log
+    hgx_event_log: *hgx_event_log
+    manager_event_log: *manager_event_log
+    ethernetinterfaces: *ethernetinterfaces
+    firmware: *firmware

@@ -1,0 +1,182 @@
+# Redfish Exporter
+
+This exporter collects hardware information from the Redfish APIs of NVIDIA HGX GPU servers and general-purpose CPU servers and exposes it in Prometheus format.
+
+## Included Files
+
+- `redfish_exporter.py`: FastAPI/uvicorn server and HTTP endpoints
+- `collector_async2.py`: Asynchronous Redfish collector
+- `config.example.yml`: Sanitized GPU and CPU metric configuration example
+- `requirements.txt`: Python dependencies
+
+## Requirements
+
+- Python 3.9 or later
+- Network access to the target BMC Redfish HTTPS API
+- Valid Redfish credentials with the minimum permissions required for monitoring
+
+## Installation
+
+Create a virtual environment and install the dependencies:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+cp config.example.yml config.yml
+```
+
+On Windows, activate the virtual environment with:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+copy config.example.yml config.yml
+```
+
+Update the credentials and hostname suffix for each profile in `config.yml`:
+
+```yaml
+example_gpu:
+  auth:
+    username: YOUR_REDFISH_USERNAME
+    password: YOUR_REDFISH_PASSWORD
+  suffix: -ipmi
+```
+
+Do not commit or externally share the populated `config.yml`. To keep the real configuration in another location, set the `REDFISH_CONFIG` environment variable.
+
+## Running the Exporter
+
+Run with the default `config.yml` and configured port:
+
+```bash
+python redfish_exporter.py
+```
+
+Run with a configuration file stored elsewhere or override the port:
+
+```bash
+REDFISH_CONFIG=/secure/path/config.yml python redfish_exporter.py --port 9640
+```
+
+## API Usage
+
+Check whether the exporter process is available:
+
+```bash
+curl http://127.0.0.1:9640/
+```
+
+Collect a single module:
+
+```bash
+curl "http://127.0.0.1:9640/system?target=SERVER_NAME&code=example_gpu&metric_mode=stable"
+```
+
+Collect multiple modules in a single scrape:
+
+```bash
+curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=example_gpu&metric_mode=stable"
+```
+
+Pass the server name without the configured suffix in `target`. For example, if the target is `gpu001` and the suffix is `-ipmi`, the exporter connects to `https://gpu001-ipmi`.
+
+Query parameters:
+
+| Parameter | Description |
+|---|---|
+| `target` | Target server name without the configured BMC suffix |
+| `code` | Configuration profile, such as `example_gpu` or `example_cpu` |
+| `metric_mode` | Use `stable` for a consistent `module` and `metric` label schema |
+
+## Main Features
+
+- Runs selected modules concurrently within a scrape
+- Limits concurrent Redfish requests per BMC
+- Shares responses for identical Redfish paths within the same scrape
+- Reuses member data embedded in collection responses
+- Supports combined module requests through `/metrics/{module1,module2,...}`
+- Converts Redfish status strings to consistent numeric values
+- Preserves original status strings in `raw_*` labels
+- Filters expired or invalid event-log samples
+- Exposes collection health and performance metrics
+
+## Exporter Health Metrics
+
+| Metric | Description |
+|---|---|
+| `redfish_scrape_up` | Whether all selected modules completed successfully |
+| `redfish_module_up` | Whether an individual module completed successfully |
+| `redfish_module_samples` | Number of finite samples emitted by a module |
+| `redfish_scrape_duration_seconds` | Total scrape duration for the target |
+
+Hardware values are emitted through the common `health` metric and identified by labels such as `target`, `module`, and `metric` when stable mode is enabled.
+
+Example:
+
+```text
+health{target="gpu001",module="gpu_environment_1",metric="TemperatureCelsius"} 42
+```
+
+## Status Codes
+
+| Value | Meaning |
+|---:|---|
+| 0 | OK, Enabled, Operable, Normal, or LinkUp |
+| 1 | Critical, Degraded, Error, or LinkDown |
+| 2 | Warning, Starting, or Training |
+| 5 | Unknown |
+| 6 | Absent or Disabled |
+| 7 | PresentUnused |
+| 99 | Redfish GET failure |
+| 100 | Empty response data |
+| 500 | Unmapped status value |
+
+## Configuration Notes
+
+The included configuration defines profiles for the hardware used in the original deployment. Redfish resource paths and OEM properties can differ between vendors, server models, and firmware versions. Review and test every configured module against your own hardware before production use.
+
+Important profile settings include:
+
+| Setting | Description |
+|---|---|
+| `suffix` | Suffix appended to the supplied target name |
+| `request_concurrency` | Maximum concurrent Redfish requests per target |
+| `request_timeout_seconds` | Timeout for an individual Redfish request |
+| `request_retries` | Number of retries for transient failures |
+| `event_max_age_seconds` | Maximum age of event-log samples |
+| `metric_mode` | Default metric output mode |
+
+## Security Notes
+
+- Use a dedicated, least-privilege BMC monitoring account.
+- Restrict the real configuration file, for example with `chmod 600 config.yml`.
+- Expose the exporter port only to approved monitoring systems.
+- Never include real credentials in support bundles, Git repositories, or shared ZIP files.
+- The current Redfish client disables TLS certificate verification to support private BMC certificates. Environments with a trusted CA should strengthen the `verify` setting in `collector_async2.py`.
+
+## Troubleshooting
+
+Run the exporter with debug logging:
+
+```bash
+python redfish_exporter.py --debug
+```
+
+If a module returns no data:
+
+1. Verify that the target hostname and configured suffix resolve correctly.
+2. Confirm HTTPS connectivity to the BMC.
+3. Verify the Redfish credentials and account permissions.
+4. Check whether the resource path exists on the target server model.
+5. Inspect `redfish_module_up` and `redfish_module_samples` for the affected module.
+
+If scrapes are slow or time out, reduce the number of modules per request, increase the scrape interval, and review `request_concurrency` before increasing worker counts.
+
+## License
+
+This project is distributed under the MIT License. See `LICENSE` for details.
