@@ -125,7 +125,7 @@ Query parameters:
 | Metric | Description |
 |---|---|
 | `redfish_scrape_up` | Whether all selected modules completed successfully |
-| `redfish_module_up` | Whether an individual module completed successfully |
+| `redfish_module_up` | Whether an individual module completed successfully. Emitted once for every requested module, including names not found in the configuration (0, with `health{status="unknown_module"}`) |
 | `redfish_module_samples` | Number of finite samples emitted by a module |
 | `redfish_scrape_duration_seconds` | Total scrape duration for the target |
 

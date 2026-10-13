@@ -64,6 +64,8 @@ class AsyncRedfishMetricsCollector:
         all_metrics_config = config.get('metrics', {})
 
         # 모듈 파싱 및 필터링
+        # config에 없는 모듈 이름도 redfish_module_up=0으로 드러나도록 따로 보관한다.
+        self._unknown_modules = []
         if module == 'all':
             self._metrics_config = all_metrics_config
             self._selected_modules = list(all_metrics_config.keys())
@@ -81,6 +83,10 @@ class AsyncRedfishMetricsCollector:
             if invalid_modules:
                 logging.warning(f"Requested modules not found in config: {invalid_modules}")
                 logging.warning(f"Available modules: {available_modules}")
+            self._unknown_modules = [
+                name for name in dict.fromkeys(requested_modules)
+                if name and name not in available_modules
+            ]
 
         self._module_sample_counts = {
             group_name: 0 for group_name in self._metrics_config
@@ -705,18 +711,32 @@ class AsyncRedfishMetricsCollector:
         }
         self._scrape_up = 0
 
+        # 모듈별 상태 샘플은 한 번씩만 내보낸다. 중간에 예외가 나도 남은 모듈을 down으로
+        # 기록할 수 있도록 이미 기록한 모듈을 기억한다.
+        reported_modules = set()
+
+        def report_module(group_name, module_up, sample_count):
+            labels = self._base_labels(module=group_name)
+            self._module_metrics.add_sample(
+                'redfish_module_up', value=module_up, labels=labels,
+            )
+            # redfish_module_up을 실제로 기록한 뒤에만 기록 완료로 본다
+            reported_modules.add(group_name)
+            self._module_sample_metrics.add_sample(
+                'redfish_module_samples', value=sample_count, labels=labels,
+            )
+
         def mark_selected_modules_down():
             for group_name in self._metrics_config:
-                self._module_metrics.add_sample(
-                    'redfish_module_up',
-                    value=0,
-                    labels=self._base_labels(module=group_name),
-                )
-                self._module_sample_metrics.add_sample(
-                    'redfish_module_samples',
-                    value=0,
-                    labels=self._base_labels(module=group_name),
-                )
+                if group_name not in reported_modules:
+                    report_module(group_name, 0, 0)
+
+        for group_name in self._unknown_modules:
+            self._metrics.add_sample(
+                'health', value=0,
+                labels=self._base_labels(module=group_name, status='unknown_module'),
+            )
+            report_module(group_name, 0, 0)
 
         try:
             if not self._metrics_config:
@@ -810,20 +830,18 @@ class AsyncRedfishMetricsCollector:
                 else:
                     module_up = 1 if result else 0
 
-                self._module_metrics.add_sample(
-                    'redfish_module_up',
-                    value=module_up,
-                    labels=self._base_labels(module=group_name),
+                report_module(
+                    group_name, module_up,
+                    self._module_sample_counts.get(group_name, 0),
                 )
-                self._module_sample_metrics.add_sample(
-                    'redfish_module_samples',
-                    value=self._module_sample_counts.get(group_name, 0),
-                    labels=self._base_labels(module=group_name),
-                )
-            self._scrape_up = 1 if all(result is True for result in results) else 0
+            self._scrape_up = 1 if (
+                not self._unknown_modules
+                and all(result is True for result in results)
+            ) else 0
 
         except Exception as err:
             logging.error(f"Target {self._host}: An exception occurred: {err}")
+            mark_selected_modules_down()
         finally:
             if self._client:
                 try:
