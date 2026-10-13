@@ -5,3 +5,7 @@ __pycache__/
 .env
 config.yml
 
+
+# 운영 환경 전용 자료 (내부 정보 포함, 업로드 금지)
+ops/
+*.bundle
