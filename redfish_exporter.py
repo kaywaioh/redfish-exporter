@@ -18,6 +18,11 @@ from collector_async2 import AsyncRedfishMetricsCollector
 CONFIG_FILE = os.environ.get("REDFISH_CONFIG", "config.yml")
 config = None
 
+LOG_FORMAT = (
+    "%(asctime)-15s %(process)d %(levelname)s "
+    "%(filename)s:%(lineno)d %(message)s"
+)
+
 # target은 BMC 인증정보가 전송될 접속 주소가 되므로 호스트명 문자만 허용한다.
 # '/', '?', '#', '@', ':' 등이 섞이면 suffix를 우회해 임의 호스트로 접속할 수 있다.
 TARGET_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
@@ -49,6 +54,20 @@ def is_allowed_target(target: str, config_data: dict) -> bool:
     return re.fullmatch(allowed_targets, target) is not None
 
 
+def configure_logging():
+    # uvicorn 워커는 __main__ 블록을 실행하지 않으므로, 메인 프로세스가 환경변수로
+    # 넘겨준 로그 설정을 import 시점에 적용한다. 기본 수준은 WARNING.
+    level_name = os.environ.get("REDFISH_LOG_LEVEL", "warning").upper()
+    level = getattr(logging, level_name, logging.WARNING)
+    log_file = os.environ.get("REDFISH_LOG_FILE")
+    if log_file:
+        logging.basicConfig(filename=log_file, format=LOG_FORMAT, force=True)
+    else:
+        logging.basicConfig(stream=sys.stdout, format=LOG_FORMAT, force=True)
+    logging.getLogger().setLevel(level)
+
+
+configure_logging()
 load_config()
 app = FastAPI()
 
@@ -139,29 +158,26 @@ def metric_router(
 
 
 def enable_logging(args):
-    logger = logging.getLogger()
+    # 명령행 옵션을 환경변수로 옮겨 워커 프로세스에도 같은 로그 설정을 적용한다.
     if args.debug:
-        logger.setLevel(logging.DEBUG)
         loggerlevel = "debug"
     elif args.warning:
-        logger.setLevel(logging.WARNING)
         loggerlevel = "warning"
     elif args.error:
-        logger.setLevel(logging.ERROR)
         loggerlevel = "error"
-    else:
-        logger.setLevel(logging.INFO)
+    elif args.info:
         loggerlevel = "info"
-
-    format_str = (
-        "%(asctime)-15s %(process)d %(levelname)s "
-        "%(filename)s:%(lineno)d %(message)s"
-    )
-    if args.logging:
-        logging.basicConfig(filename=args.logging, format=format_str)
     else:
-        logging.basicConfig(stream=sys.stdout, format=format_str)
-    return loggerlevel
+        loggerlevel = None
+
+    if loggerlevel:
+        os.environ["REDFISH_LOG_LEVEL"] = loggerlevel
+    if args.logging:
+        os.environ["REDFISH_LOG_FILE"] = args.logging
+    configure_logging()
+
+    # uvicorn 자체 로그(접속 로그 포함)는 옵션이 없을 때 기존과 같은 info를 유지
+    return loggerlevel or "info"
 
 
 if __name__ == "__main__":
@@ -170,6 +186,7 @@ if __name__ == "__main__":
     parser.add_argument("-d", "--debug", action="store_true", required=False)
     parser.add_argument("-w", "--warning", action="store_true", required=False)
     parser.add_argument("-e", "--error", action="store_true", required=False)
+    parser.add_argument("-i", "--info", action="store_true", required=False)
     parser.add_argument("-l", "--logging", required=False)
     args = parser.parse_args()
 

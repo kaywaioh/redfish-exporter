@@ -64,6 +64,19 @@ Run with a configuration file stored elsewhere or override the port:
 REDFISH_CONFIG=/secure/path/config.yml python redfish_exporter.py --port 9640
 ```
 
+Logging options:
+
+| Option | Level |
+|---|---|
+| (none) | `WARNING` (default) |
+| `-i`, `--info` | `INFO` |
+| `-d`, `--debug` | `DEBUG` |
+| `-w`, `--warning` | `WARNING` |
+| `-e`, `--error` | `ERROR` |
+| `-l FILE`, `--logging FILE` | Write logs to `FILE` instead of stdout |
+
+The options apply to every worker process. They are passed to workers through the `REDFISH_LOG_LEVEL` and `REDFISH_LOG_FILE` environment variables, which can also be set directly. Uvicorn's own logs, including access logs, stay at `info` unless a level option is given.
+
 ## API Usage
 
 Check whether the exporter process is available:

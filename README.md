@@ -48,6 +48,19 @@ python redfish_exporter.py
 REDFISH_CONFIG=/secure/path/config.yml python redfish_exporter.py --port 9640
 ```
 
+로그 옵션:
+
+| 옵션 | 수준 |
+|---|---|
+| (없음) | `WARNING` (기본) |
+| `-i`, `--info` | `INFO` |
+| `-d`, `--debug` | `DEBUG` |
+| `-w`, `--warning` | `WARNING` |
+| `-e`, `--error` | `ERROR` |
+| `-l 파일`, `--logging 파일` | stdout 대신 파일에 기록 |
+
+옵션은 모든 워커 프로세스에 적용됩니다. 워커에는 `REDFISH_LOG_LEVEL`, `REDFISH_LOG_FILE` 환경변수로 전달되며, 이 환경변수를 직접 지정해도 됩니다. Uvicorn 자체 로그(접속 로그 포함)는 수준 옵션이 없으면 `info`를 유지합니다.
+
 ## 확인
 
 Exporter 상태 확인:
