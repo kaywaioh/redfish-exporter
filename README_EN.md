@@ -103,7 +103,7 @@ Query parameters:
 - Reuses member data embedded in collection responses
 - Supports combined module requests through `/metrics/{module1,module2,...}`
 - Converts Redfish status strings to consistent numeric values
-- Preserves original status strings in `raw_*` labels
+- Preserves original status strings in `raw_*` labels. These labels are attached to every sample of the same device, including gauge values, so a query can read a device's status from any of its samples. Because of this, a status change also starts a new series for the device's gauge values.
 - Filters expired or invalid event-log samples
 - Exposes collection health and performance metrics
 
@@ -150,8 +150,19 @@ Important profile settings include:
 | `request_concurrency` | Maximum concurrent Redfish requests per target |
 | `request_timeout_seconds` | Timeout for an individual Redfish request |
 | `request_retries` | Number of retries for transient failures |
+| `scrape_timeout_seconds` | Overall limit for one scrape, including login (default 50) |
+| `allowed_targets` | Regular expression that `target` must fully match for this profile |
 | `event_max_age_seconds` | Maximum age of event-log samples |
 | `metric_mode` | Default metric output mode |
+
+### Scrape Timeout
+
+`scrape_timeout_seconds` bounds how long one scrape may hold a BMC and an exporter thread. Modules that are still running at the limit are cancelled; modules that finished are still returned. When planning scrape jobs:
+
+- Set the scraper timeout (Prometheus `scrape_timeout`, Telegraf `timeout`) about 10 seconds above `scrape_timeout_seconds`, so the partial result arrives before the scraper gives up.
+- If a module list regularly hits the limit, split it into several smaller scrape URLs instead of raising the limit. Long scrapes add load to the BMC.
+- Requests are served roughly in the order modules are listed in the URL, so list the most important modules first.
+- A timeout sets `redfish_scrape_up` to 0 even though the BMC is reachable. Alerts that treat `redfish_scrape_up == 0` as a connection failure should check `health{status="timeout"}` to tell the two apart.
 
 ## Security Notes
 

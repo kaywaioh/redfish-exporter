@@ -77,9 +77,18 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - `scrape_timeout_seconds`(기본 50초)를 넘긴 모듈은 취소하고 `health{status="timeout"}`, `redfish_module_up 0`으로 표시
 - 같은 scrape에서 동일 Redfish path 응답 공유
 - collection 응답에 포함된 member 데이터 재사용
-- 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존
+- 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존. 이 label은 수치(gauge) 값을 포함해 같은 장치의 모든 샘플에 붙으므로, 어느 샘플에서든 장치 상태를 읽을 수 있습니다. 대신 상태가 바뀌면 그 장치의 수치 값도 새 시계열로 시작됩니다.
 - `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공
 - 오래된 이벤트 로그의 반복 저장 방지
+
+## Scrape 제한 시간
+
+`scrape_timeout_seconds`는 scrape 한 번이 BMC와 exporter 스레드를 붙잡을 수 있는 최대 시간입니다. 제한 시간에 아직 실행 중인 모듈은 취소되고, 끝난 모듈의 결과는 그대로 반환됩니다.
+
+- 수집기의 timeout(Prometheus `scrape_timeout`, Telegraf `timeout`)은 `scrape_timeout_seconds`보다 10초 정도 길게 설정하십시오. 그래야 수집기가 포기하기 전에 부분 결과를 받습니다.
+- 자주 제한 시간에 걸리는 모듈 목록은 제한 시간을 늘리지 말고 여러 URL로 나누십시오. 오래 걸리는 scrape는 BMC 부하를 키웁니다.
+- BMC 요청은 대체로 URL에 적힌 모듈 순서대로 처리되므로 중요한 모듈을 앞에 두십시오.
+- 시간 초과가 나면 BMC에 접속되더라도 `redfish_scrape_up`이 0이 됩니다. `redfish_scrape_up == 0`을 접속 실패로 보는 경보는 `health{status="timeout"}`으로 두 경우를 구분해야 합니다.
 
 ## 상태 코드
 
