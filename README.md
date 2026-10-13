@@ -83,6 +83,8 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 
 `target`에는 `suffix`를 붙이지 않은 서버 이름을 전달합니다. 예를 들어 target이 `gpu001`이고 suffix가 `-ipmi`이면 exporter는 `https://gpu001-ipmi`에 접속합니다.
 
+`metric_mode`는 기본값이 `stable`이며 `module`, `metric` label 구조가 고정됩니다. `legacy`는 측정값도 label에 넣어 값이 바뀔 때마다 새 시계열이 생기므로 필요할 때만 명시하십시오.
+
 ## 주요 동작
 
 - 선택된 collector를 한 scrape 안에서 비동기로 실행

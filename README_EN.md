@@ -105,7 +105,7 @@ Query parameters:
 |---|---|
 | `target` | Target server name without the configured BMC suffix. Only letters, digits, `-` and `.` are accepted; other values return `400` |
 | `code` | Configuration profile, such as `example_gpu` or `example_cpu` |
-| `metric_mode` | Use `stable` for a consistent `module` and `metric` label schema |
+| `metric_mode` | `stable` (default) uses a fixed `module` and `metric` label schema. `legacy` also puts each value into a label, which creates a new series whenever a reading changes |
 
 ## Main Features
 
@@ -166,7 +166,7 @@ Important profile settings include:
 | `scrape_timeout_seconds` | Overall limit for one scrape, including login (default 50) |
 | `allowed_targets` | Regular expression that `target` must fully match for this profile |
 | `event_max_age_seconds` | Maximum age of event-log samples |
-| `metric_mode` | Default metric output mode |
+| `metric_mode` | Default metric output mode for the profile (`stable` if omitted) |
 
 ### Scrape Timeout
 

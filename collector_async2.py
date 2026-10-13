@@ -47,8 +47,9 @@ class AsyncRedfishMetricsCollector:
         # 동일 응답을 공유한다. BMC 요청 수와 응답 지연을 줄이되 scrape 간에는
         # 캐시하지 않아 최신성은 유지한다.
         self._data_tasks = {}
-        # metric_mode=stable이면 값 이름만 고정 label로 저장
-        self._metric_mode = metric_mode or config.get('metric_mode', 'legacy')
+        # metric_mode=stable이면 값 이름만 고정 label로 저장 (기본값).
+        # legacy는 측정값을 label에 넣어 scrape마다 새 시계열을 만들므로 명시할 때만 사용
+        self._metric_mode = metric_mode or config.get('metric_mode', 'stable')
         self._stable_metric_labels = self._metric_mode == 'stable'
 
         # config에서 인증 정보 및 설정 가져오기
