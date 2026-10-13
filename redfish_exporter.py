@@ -2,7 +2,6 @@ import argparse
 import logging
 import os
 import re
-import socket
 import sys
 import warnings
 
@@ -192,12 +191,12 @@ if __name__ == "__main__":
 
     warnings.filterwarnings("ignore")
     loggerlevel = enable_logging(args)
-    ip = socket.gethostbyname(socket.gethostname())
-    logging.info("Listening on IP: %s", ip)
 
     # 동기 Redfish 수집은 FastAPI 스레드 풀에서 처리하여 프로세스 메모리를 절감
     workers = max(1, int(config.get("exporter_workers", 4)))
     port = args.port if args.port else config.get("listen_port", 9640)
+    # 자기 호스트명 DNS 조회는 해석 실패 시 시작을 막으므로 실제 바인드 주소만 기록
+    logging.info("Listening on 0.0.0.0:%s with %s workers", port, workers)
 
     uvicorn.run(
         "redfish_exporter:app",
