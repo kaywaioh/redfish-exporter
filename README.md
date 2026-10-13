@@ -113,9 +113,9 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 | 5 | Unknown |
 | 6 | Absent, Disabled, Off |
 | 7 | PresentUnused |
-| 99 | Redfish GET 실패 |
-| 100 | 빈 응답 |
 | 500 | 매핑되지 않은 상태 |
+
+Redfish 요청이 실패하거나 응답이 비어 있으면 해당 모듈의 `health` 샘플은 나오지 않습니다. 이 경우는 `redfish_module_up`(실패 시 0)과 `redfish_module_samples`로 확인하십시오.
 
 ## 보안 참고
 

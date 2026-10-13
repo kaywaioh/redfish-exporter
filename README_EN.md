@@ -147,9 +147,9 @@ health{target="gpu001",module="gpu_environment_1",metric="TemperatureCelsius"} 4
 | 5 | Unknown |
 | 6 | Absent, Disabled, or Off |
 | 7 | PresentUnused |
-| 99 | Redfish GET failure |
-| 100 | Empty response data |
 | 500 | Unmapped status value |
+
+A failed Redfish request or an empty response produces no `health` sample for that module. Use `redfish_module_up` (0 on failure) and `redfish_module_samples` to detect these cases.
 
 ## Configuration Notes
 

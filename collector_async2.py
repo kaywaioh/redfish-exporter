@@ -95,7 +95,7 @@ class AsyncRedfishMetricsCollector:
             'starting': 2, 'training': 2, 'dormant': 2,
             'lowerlayerdown': 1, 'disabled': 6,
             'null': 5, 'none': 5, 'presentunused': 7,
-            'get_failed': 99, 'emptydata': 100, 'mapping_fail': 500,
+            'mapping_fail': 500,
         }
 
         self._start_time = time.time()
