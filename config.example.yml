@@ -912,6 +912,9 @@ example_gpu:
       max_entries: 10  # 최근 10개 엔트리만 수집
       use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용
       sample_timestamp_path: [Created]
+      # 최근 event_max_age_seconds(+여유) 이내 항목만 $filter로 요청. 필터를 무시하는 BMC도
+      # 결과는 같고, 오류면 전체 조회로 다시 요청한다. HGX 경로는 $filter를 무시하므로 켜지 않음
+      request_recent_only: true
       metrics:
         values:
           - name: Severity
@@ -970,6 +973,9 @@ example_gpu:
       max_entries: 10  # 최근 10개 엔트리만 수집
       use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용
       sample_timestamp_path: [Created]
+      # 최근 event_max_age_seconds(+여유) 이내 항목만 $filter로 요청. 필터를 무시하는 BMC도
+      # 결과는 같고, 오류면 전체 조회로 다시 요청한다. HGX 경로는 $filter를 무시하므로 켜지 않음
+      request_recent_only: true
       metrics:
         values:
           - name: Severity

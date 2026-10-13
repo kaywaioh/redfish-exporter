@@ -206,6 +206,79 @@ class RequestCountTest(unittest.TestCase):
             collector_async2.httpx.AsyncClient = original
 
 
+class RecentOnlyEventTest(unittest.TestCase):
+    PATH = "/redfish/v1/Systems/1/LogServices/Log1/Entries"
+
+    def _members(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        ages = {"old-2d": timedelta(days=2), "old-2h": timedelta(hours=2),
+                "new-30m": timedelta(minutes=30), "new-5m": timedelta(minutes=5)}
+        return [{"@odata.id": f"{self.PATH}/{name}", "Id": name, "Severity": "OK",
+                 "Created": (now - age).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                for name, age in ages.items()]
+
+    def _run(self, recent_only, respond):
+        group = {"base_path": self.PATH, "iterate": "Members", "use_embedded_data": True,
+                 "max_entries": 10, "sample_timestamp_path": ["Created"],
+                 "metrics": {"values": [{"name": "Severity", "path": ["Severity"]}],
+                             "labels": [{"name": "Id", "path": ["Id"]}]}}
+        if recent_only:
+            group["request_recent_only"] = True
+        c = make_collector({"ev": group}, event_max_age_seconds=3600)
+        calls = []
+
+        async def fetch(path):
+            calls.append(path)
+            return respond(path, self._members())
+
+        async def login():
+            return True
+
+        c._fetch_redfish_data = fetch
+        c.redfish_login = login
+        health, up = collect(c)
+        emitted = sorted(s.labels["Id"] for s in health if "Id" in s.labels)
+        return calls, emitted, module_up(up)
+
+    def test_disabled_requests_full_log(self):
+        calls, emitted, up = self._run(False, lambda path, members: {"Members": members})
+        self.assertEqual(calls, [self.PATH])
+        self.assertEqual(emitted, ["new-30m", "new-5m"])
+
+    def test_filter_url_uses_max_age_plus_margin(self):
+        from datetime import datetime, timezone
+        calls, _, _ = self._run(True, lambda path, members: {"Members": []})
+        self.assertEqual(len(calls), 1)
+        prefix = self.PATH + "?$filter=Created%20gt%20%27"
+        self.assertTrue(calls[0].startswith(prefix), calls[0])
+        since = datetime.strptime(calls[0][len(prefix):-3], "%Y-%m-%dT%H:%M:%SZ")
+        age = datetime.now(timezone.utc).timestamp() - since.replace(tzinfo=timezone.utc).timestamp()
+        self.assertAlmostEqual(age, 3600 + 300, delta=5)
+
+    def test_bmc_that_ignores_filter_gives_same_samples(self):
+        calls, emitted, up = self._run(True, lambda path, members: {"Members": members})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(emitted, ["new-30m", "new-5m"])
+        self.assertEqual(up, {"ev": 1})
+
+    def test_bmc_that_applies_filter_gives_same_samples(self):
+        def respond(path, members):
+            if "$filter" in path:
+                members = [m for m in members if m["Id"].startswith("new")]
+            return {"Members": members}
+        calls, emitted, _ = self._run(True, respond)
+        self.assertEqual(emitted, ["new-30m", "new-5m"])
+
+    def test_filter_error_falls_back_to_full_log(self):
+        calls, emitted, up = self._run(
+            True, lambda path, members: None if "$filter" in path else {"Members": members})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1], self.PATH)
+        self.assertEqual(emitted, ["new-30m", "new-5m"])
+        self.assertEqual(up, {"ev": 1})
+
+
 class CollectInRunningLoopTest(unittest.TestCase):
     def test_original_error_is_raised_inside_running_loop(self):
         c = make_collector({})

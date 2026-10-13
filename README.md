@@ -94,7 +94,7 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - collection 응답에 포함된 member 데이터 재사용
 - 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존. 이 label은 수치(gauge) 값을 포함해 같은 장치의 모든 샘플에 붙으므로, 어느 샘플에서든 장치 상태를 읽을 수 있습니다. 대신 상태가 바뀌면 그 장치의 수치 값도 새 시계열로 시작됩니다.
 - `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공. `redfish_module_up`은 요청한 모든 모듈에 대해 한 번씩 나오며, config에 없는 모듈 이름도 0과 `health{status="unknown_module"}`로 표시
-- 오래된 이벤트 로그의 반복 저장 방지
+- 오래된 이벤트 로그의 반복 저장 방지. 이벤트 모듈에 `request_recent_only: true`를 두면 `$filter=Created gt '<시각>'`으로 최근 항목만 요청(기준: `event_max_age_seconds` + 여유 `recent_filter_margin_seconds` 기본 300초). BMC가 필터를 무시해도 결과는 같고, 오류면 전체 로그를 다시 요청
 - scrape마다 `/redfish/v1`을 호출하는 로그인 확인(`probe_service_root`)은 기본으로 끔. 서비스 루트는 인증 없이 열려 있어 계정 확인이 되지 않으며, 계정 오류는 HTTP 401 경고 로그와 `redfish_module_up 0`으로 드러남
 
 ## Scrape 제한 시간

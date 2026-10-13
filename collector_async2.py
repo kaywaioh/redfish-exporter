@@ -41,6 +41,13 @@ class AsyncRedfishMetricsCollector:
             0,
             int(config.get('event_future_tolerance_seconds', 300)),
         )
+        # request_recent_only 모듈의 $filter 기준 시각에 더하는 여유(초).
+        # exporter와 BMC의 시계 차이로 경계의 이벤트를 놓치지 않기 위함이며,
+        # 정확한 나이 판정은 응답을 받은 뒤 기존 로직이 다시 한다.
+        self._recent_filter_margin_seconds = max(
+            0,
+            int(config.get('recent_filter_margin_seconds', 300)),
+        )
         self._enable_ping_check = bool(config.get('enable_ping_check', False))
         # 서비스 루트(/redfish/v1)는 Redfish 표준상 인증 없이 열려 있어 계정 확인이 되지 않으므로
         # 기본으로 끄고, 계정 오류는 각 모듈의 HTTP 401과 redfish_module_up=0으로 드러나게 한다.
@@ -393,6 +400,27 @@ class AsyncRedfishMetricsCollector:
         separator = '&' if '?' in base_path else '?'
         return f"{base_path}{separator}$expand=."
 
+    def _recent_only_query(self, group_config):
+        # 이벤트 모듈이 최근 항목만 요청하도록 $filter 쿼리를 만든다.
+        # BMC가 필터를 무시해도 응답 후 나이 판정으로 결과는 같고, 오류면 필터 없이 다시 요청한다.
+        if not group_config.get('request_recent_only', False):
+            return None
+        max_age_seconds = max(
+            0,
+            int(group_config.get(
+                'max_sample_age_seconds',
+                self._event_max_age_seconds,
+            )),
+        )
+        if not max_age_seconds:
+            return None
+        since = datetime.fromtimestamp(
+            time.time() - max_age_seconds - self._recent_filter_margin_seconds,
+            tz=timezone.utc,
+        ).strftime('%Y-%m-%dT%H:%M:%SZ')
+        # 운영 BMC에서 확인한 형태: 공백 %20, 따옴표 %27, 시각의 ':'는 그대로
+        return f"$filter=Created%20gt%20%27{since}%27"
+
     def _shares_expanded_collection(self, group_config):
         # 같은 scrape에 같은 목록을 $expand로 받는 모듈이 있는지 확인한다.
         base_path = group_config.get('base_path')
@@ -429,12 +457,17 @@ class AsyncRedfishMetricsCollector:
             # 멤버 수와 @odata.id는 확장 여부와 관계없이 같다.
             request_path = self._expanded_path(base_path)
 
+        recent_only_query = self._recent_only_query(group_config)
+        if recent_only_query:
+            separator = '&' if '?' in request_path else '?'
+            request_path = f"{request_path}{separator}{recent_only_query}"
+
         # 베이스 데이터 가져오기
         base_data = await self._get_redfish_data(request_path)
         if not base_data and request_path != base_path:
             logging.info(
-                f"Target {self._host}: Expanded collection unsupported for "
-                f"{group_name}; falling back to {base_path}"
+                f"Target {self._host}: Query {request_path[len(base_path):]} unsupported "
+                f"for {group_name}; falling back to {base_path}"
             )
             base_data = await self._get_redfish_data(base_path)
         if not base_data:
