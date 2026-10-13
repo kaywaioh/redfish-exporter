@@ -279,6 +279,55 @@ class RecentOnlyEventTest(unittest.TestCase):
         self.assertEqual(up, {"ev": 1})
 
 
+class ExcludedEventTest(unittest.TestCase):
+    PATH = "/redfish/v1/Managers/1/LogServices/Log1/Entries"
+
+    def _run(self, **exclude):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        members = []
+        # 실제 이벤트 1개 뒤에 로그인 감사 이벤트가 계속 쌓인 로그 (최신이 뒤)
+        members.append({"Id": "hotswap", "MessageId": "Event1.0.DeviceRemoved",
+                        "Message": "Drive removed", "Severity": "Warning",
+                        "Created": (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        for i in range(6):
+            for message_id in ("Event1.0.LoginWeb", "Event1.0.RedfishSessionCreated"):
+                members.append({"Id": f"{message_id}-{i}", "MessageId": message_id,
+                                "Message": "monitor login", "Severity": "OK",
+                                "Created": (now - timedelta(minutes=10 - i)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        group = {"base_path": self.PATH, "iterate": "Members", "use_embedded_data": True,
+                 "max_entries": 10, "sample_timestamp_path": ["Created"],
+                 "metrics": {"values": [{"name": "Severity", "path": ["Severity"]}],
+                             "labels": [{"name": "Id", "path": ["Id"]}]}}
+        group.update(exclude)
+        c = make_collector({"ev": group}, event_max_age_seconds=3600)
+
+        async def fetch(path):
+            return {"Members": members}
+
+        async def login():
+            return True
+
+        c._fetch_redfish_data = fetch
+        c.redfish_login = login
+        health, _ = collect(c)
+        return sorted(s.labels["Id"] for s in health if "Id" in s.labels)
+
+    def test_without_rules_login_flood_pushes_real_event_out(self):
+        emitted = self._run()
+        self.assertEqual(len(emitted), 10)
+        self.assertNotIn("hotswap", emitted)
+
+    def test_excluded_message_ids_are_removed_before_max_entries(self):
+        emitted = self._run(exclude_message_ids=["Event1.0.LoginWeb",
+                                                 "Event1.0.RedfishSessionCreated"])
+        self.assertEqual(emitted, ["hotswap"])
+
+    def test_message_pattern(self):
+        emitted = self._run(exclude_message_pattern="monitor login")
+        self.assertEqual(emitted, ["hotswap"])
+
+
 class CollectInRunningLoopTest(unittest.TestCase):
     def test_original_error_is_raised_inside_running_loop(self):
         c = make_collector({})

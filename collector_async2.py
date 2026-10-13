@@ -421,6 +421,17 @@ class AsyncRedfishMetricsCollector:
         # 운영 BMC에서 확인한 형태: 공백 %20, 따옴표 %27, 시각의 ':'는 그대로
         return f"$filter=Created%20gt%20%27{since}%27"
 
+    def _is_excluded_event(self, group_config, entry):
+        # exclude_message_ids / exclude_message_pattern에 맞는 이벤트 항목인지 확인한다.
+        # 예: exporter 자신의 로그인으로 생기는 감사 이벤트(LoginWeb, RedfishSessionCreated)
+        if not isinstance(entry, dict):
+            return False
+        excluded_ids = group_config.get('exclude_message_ids') or []
+        if excluded_ids and entry.get('MessageId') in excluded_ids:
+            return True
+        pattern = group_config.get('exclude_message_pattern')
+        return bool(pattern and re.search(pattern, str(entry.get('Message', ''))))
+
     def _shares_expanded_collection(self, group_config):
         # 같은 scrape에 같은 목록을 $expand로 받는 모듈이 있는지 확인한다.
         base_path = group_config.get('base_path')
@@ -538,6 +549,19 @@ class AsyncRedfishMetricsCollector:
                 )
             )
 
+            # 제외할 이벤트는 최신 N개를 고르기 전에 빼서, 반복되는 감사 이벤트가
+            # 실제 이벤트를 max_entries 밖으로 밀어내지 않게 한다.
+            if use_embedded_data or expanded_data_available:
+                kept = [
+                    member for member in members
+                    if not self._is_excluded_event(group_config, member)
+                ]
+                if len(kept) != len(members):
+                    logging.debug(
+                        f"Excluded {len(members) - len(kept)} entries from {group_name}"
+                    )
+                members = kept
+
             # 최대 엔트리 제한
             max_entries = group_config.get('max_entries', None)
             if max_entries and len(members) > max_entries:
@@ -575,6 +599,8 @@ class AsyncRedfishMetricsCollector:
                 # 결과 처리
                 for member_data in member_data_list:
                     if member_data and not isinstance(member_data, Exception):
+                        if self._is_excluded_event(group_config, member_data):
+                            continue
                         self._process_metric_data(group_name, group_config, member_data)
                     else:
                         group_success = False

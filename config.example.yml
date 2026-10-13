@@ -969,6 +969,8 @@ example_gpu:
     # ------------------------------------------------------------------------
     manager_event_log: &manager_event_log
       base_path: /redfish/v1/Managers/1/LogServices/Log1/Entries
+      # exporter 자신의 로그인 감사 이벤트는 제외 (요청마다 생기며 실제 이벤트를 밀어냄)
+      exclude_message_ids: [Event1.0.LoginWeb, Event1.0.RedfishSessionCreated]
       iterate: Members
       max_entries: 10  # 최근 10개 엔트리만 수집
       use_embedded_data: true  # Entries 응답에 포함된 데이터 직접 사용
