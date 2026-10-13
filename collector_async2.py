@@ -158,7 +158,12 @@ class AsyncRedfishMetricsCollector:
             r'(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?',
             value,
         )
-        if not match:
+        # 'P', 'PT', 'P1DT'처럼 숫자 구성요소가 없는 값은 형식 오류로 본다 (0초로 기록하지 않음)
+        if (
+            not match
+            or not any(match.groupdict().values())
+            or value.endswith('T')
+        ):
             logging.debug(f"Unrecognized Redfish duration: {value}")
             return math.nan
 
