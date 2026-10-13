@@ -84,8 +84,10 @@ class AsyncRedfishMetricsCollector:
         }
 
         # 상태 매핑 딕셔너리
+        # PowerState: On은 정상(0), Off는 Disabled와 같은 6, 전환 중은 Starting과 같은 2
         self._status_map = {
-            'off': 0, 'on': 1, 'absent': 6, 'ok': 0,
+            'on': 0, 'off': 6, 'poweringon': 2, 'poweringoff': 2,
+            'absent': 6, 'ok': 0,
             'operable': 0, 'enabled': 0, 'good': 0, 'normal': 0,
             'goodinuse': 0, 'critical': 1, 'degraded': 1,
             'error': 1, 'warning': 2, 'unknown': 5,

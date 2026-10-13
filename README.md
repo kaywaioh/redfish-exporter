@@ -107,11 +107,11 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 
 | 값 | 의미 |
 |---:|---|
-| 0 | OK, Enabled, Operable, Normal, LinkUp |
+| 0 | OK, Enabled, Operable, Normal, LinkUp, On |
 | 1 | Critical, Degraded, Error, LinkDown |
-| 2 | Warning, Starting, Training |
+| 2 | Warning, Starting, Training, PoweringOn, PoweringOff |
 | 5 | Unknown |
-| 6 | Absent, Disabled |
+| 6 | Absent, Disabled, Off |
 | 7 | PresentUnused |
 | 99 | Redfish GET 실패 |
 | 100 | 빈 응답 |

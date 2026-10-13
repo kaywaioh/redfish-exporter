@@ -141,11 +141,11 @@ health{target="gpu001",module="gpu_environment_1",metric="TemperatureCelsius"} 4
 
 | Value | Meaning |
 |---:|---|
-| 0 | OK, Enabled, Operable, Normal, or LinkUp |
+| 0 | OK, Enabled, Operable, Normal, LinkUp, or On |
 | 1 | Critical, Degraded, Error, or LinkDown |
-| 2 | Warning, Starting, or Training |
+| 2 | Warning, Starting, Training, PoweringOn, or PoweringOff |
 | 5 | Unknown |
-| 6 | Absent or Disabled |
+| 6 | Absent, Disabled, or Off |
 | 7 | PresentUnused |
 | 99 | Redfish GET failure |
 | 100 | Empty response data |
