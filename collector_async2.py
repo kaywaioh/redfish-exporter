@@ -42,8 +42,9 @@ class AsyncRedfishMetricsCollector:
             int(config.get('event_future_tolerance_seconds', 300)),
         )
         self._enable_ping_check = bool(config.get('enable_ping_check', False))
-        # 매 수집의 서비스 루트 확인 요청을 생략하여 긴급 계층 부하 절감
-        self._probe_service_root = bool(config.get('probe_service_root', True))
+        # 서비스 루트(/redfish/v1)는 Redfish 표준상 인증 없이 열려 있어 계정 확인이 되지 않으므로
+        # 기본으로 끄고, 계정 오류는 각 모듈의 HTTP 401과 redfish_module_up=0으로 드러나게 한다.
+        self._probe_service_root = bool(config.get('probe_service_root', False))
         # 한 exporter scrape 안에서 여러 모듈이 같은 Redfish URL을 사용할 때
         # 동일 응답을 공유한다. BMC 요청 수와 응답 지연을 줄이되 scrape 간에는
         # 캐시하지 않아 최신성은 유지한다.

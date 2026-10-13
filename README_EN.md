@@ -164,6 +164,7 @@ Important profile settings include:
 | `request_timeout_seconds` | Timeout for an individual Redfish request |
 | `request_retries` | Number of retries for transient failures |
 | `scrape_timeout_seconds` | Overall limit for one scrape, including login (default 50) |
+| `probe_service_root` | Request `/redfish/v1` before each scrape and emit `health{module="login"}` (default `false`). The service root is unauthenticated, so this checks reachability, not credentials. Wrong credentials show up as HTTP 401 warnings and `redfish_module_up 0` |
 | `allowed_targets` | Regular expression that `target` must fully match for this profile |
 | `event_max_age_seconds` | Maximum age of event-log samples |
 | `metric_mode` | Default metric output mode for the profile (`stable` if omitted) |

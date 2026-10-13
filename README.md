@@ -95,6 +95,7 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존. 이 label은 수치(gauge) 값을 포함해 같은 장치의 모든 샘플에 붙으므로, 어느 샘플에서든 장치 상태를 읽을 수 있습니다. 대신 상태가 바뀌면 그 장치의 수치 값도 새 시계열로 시작됩니다.
 - `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공
 - 오래된 이벤트 로그의 반복 저장 방지
+- scrape마다 `/redfish/v1`을 호출하는 로그인 확인(`probe_service_root`)은 기본으로 끔. 서비스 루트는 인증 없이 열려 있어 계정 확인이 되지 않으며, 계정 오류는 HTTP 401 경고 로그와 `redfish_module_up 0`으로 드러남
 
 ## Scrape 제한 시간
 
