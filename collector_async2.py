@@ -3,6 +3,7 @@ import time
 import math
 import re
 import asyncio
+import concurrent.futures
 import random
 from datetime import datetime, timezone
 
@@ -496,7 +497,6 @@ class AsyncRedfishMetricsCollector:
                     self._process_metric_data(group_name, group_config, member)
             else:
                 # 비동기로 모든 멤버 데이터 동시 수집
-                import asyncio
                 tasks = []
                 for member in members:
                     member_path = member.get('@odata.id')
@@ -812,18 +812,20 @@ class AsyncRedfishMetricsCollector:
 
     def collect(self):
         # Prometheus 호환 동기 수집 인터페이스
-        import asyncio
-        import concurrent.futures
-
-        # 실행 중인 이벤트 처리기 확인
+        # 실행 중인 이벤트 처리기 확인만 예외로 판단한다. 수집 중 발생한
+        # RuntimeError를 "처리기 없음"으로 오인해 수집을 반복하지 않도록 범위를 좁힌다.
         try:
             asyncio.get_running_loop()
-            # 실행 중이면 별도 스레드의 새 처리기에서 실행
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(self._run_async_in_thread)
-                future.result()
+            in_event_loop = True
         except RuntimeError:
-            # 실행 중인 처리기가 없으면 현재 스레드에서 실행
+            in_event_loop = False
+
+        if in_event_loop:
+            # 실행 중인 처리기 안에서는 asyncio.run을 쓸 수 없으므로 별도 스레드에서 실행
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                executor.submit(asyncio.run, self.collect_async()).result()
+        else:
+            # FastAPI 동기 경로(스레드 풀)에서는 현재 스레드에서 실행
             asyncio.run(self.collect_async())
 
         # 메트릭 반환
@@ -845,8 +847,3 @@ class AsyncRedfishMetricsCollector:
             labels=self._base_labels()
         )
         yield self._scrape_metrics
-
-    def _run_async_in_thread(self):
-        # 별도 스레드에서 비동기 수집을 실행한다.
-        import asyncio
-        asyncio.run(self.collect_async())
