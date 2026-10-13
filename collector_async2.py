@@ -473,13 +473,17 @@ class AsyncRedfishMetricsCollector:
             if max_entries and len(members) > max_entries:
                 logging.info(f"Limiting {group_name} from {len(members)} to {max_entries} entries")
                 # 포함된 이벤트는 생성 시각 기준 최신 항목을 선택
+                # 시간대 표기가 섞여도 순서가 맞도록 문자열이 아닌 실제 시각으로 정렬하고,
+                # 해석할 수 없는 시각은 가장 오래된 항목으로 취급한다.
                 if use_embedded_data and all(
                     isinstance(member, dict) and member.get('Created')
                     for member in members
                 ):
                     members = sorted(
                         members,
-                        key=lambda member: str(member.get('Created')),
+                        key=lambda member: self._parse_event_timestamp(
+                            member.get('Created')
+                        ) or 0.0,
                     )
                 members = members[-max_entries:]
 
