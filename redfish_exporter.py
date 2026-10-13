@@ -31,7 +31,7 @@ def load_config():
     # 현재 exporter에서 사용할 설정을 읽는다.
     global config
     with open(CONFIG_FILE, "r", encoding="utf-8") as config_file:
-        config = yaml.load(config_file.read(), Loader=yaml.FullLoader)
+        config = yaml.safe_load(config_file)
 
     for code, config_data in config.items():
         if isinstance(config_data, dict) and "auth" in config_data \
