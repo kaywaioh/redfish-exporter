@@ -80,14 +80,11 @@ async def configure_threadpool():
 
 def render_metrics(module: str, target: str, code: str, metric_mode: str = ""):
     # 하나 이상의 모듈을 기존 출력 형식으로 수집한다.
-    if not config or code not in config:
-        return Response(
-            content="Authentication credentials get failed",
-            status_code=401,
-        )
+    config_data = config.get(code) if config else None
+    if not isinstance(config_data, dict):
+        return Response(content="Unknown profile", status_code=404)
 
-    config_data = config[code]
-    auth = config_data.get("auth", {})
+    auth = config_data.get("auth") or {}
     if not auth.get("username") or not auth.get("password"):
         return Response(
             content="Authentication credentials get failed",
