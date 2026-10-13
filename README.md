@@ -90,7 +90,7 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - 선택된 collector를 한 scrape 안에서 비동기로 실행
 - BMC별 동시 요청 수 제한
 - `scrape_timeout_seconds`(기본 50초)를 넘긴 모듈은 취소하고 `health{status="timeout"}`, `redfish_module_up 0`으로 표시
-- 같은 scrape에서 동일 Redfish path 응답 공유
+- 같은 scrape에서 동일 Redfish path 응답 공유. 개수만 세는 모듈은 같은 목록을 `$expand`로 받는 모듈이 있으면 그 응답을 함께 사용
 - collection 응답에 포함된 member 데이터 재사용
 - 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존. 이 label은 수치(gauge) 값을 포함해 같은 장치의 모든 샘플에 붙으므로, 어느 샘플에서든 장치 상태를 읽을 수 있습니다. 대신 상태가 바뀌면 그 장치의 수치 값도 새 시계열로 시작됩니다.
 - `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공

@@ -112,7 +112,7 @@ Query parameters:
 - Runs selected modules concurrently within a scrape
 - Limits concurrent Redfish requests per BMC
 - Cancels modules that exceed `scrape_timeout_seconds` (default 50) and reports them as `health{status="timeout"}` and `redfish_module_up 0`
-- Shares responses for identical Redfish paths within the same scrape
+- Shares responses for identical Redfish paths within the same scrape. A count-only module reuses the `$expand` response of another module that reads the same collection in that scrape
 - Reuses member data embedded in collection responses
 - Supports combined module requests through `/metrics/{module1,module2,...}`
 - Converts Redfish status strings to consistent numeric values

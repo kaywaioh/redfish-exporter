@@ -377,6 +377,21 @@ class AsyncRedfishMetricsCollector:
             for value_config in value_configs
         )
 
+    def _expanded_path(self, base_path):
+        separator = '&' if '?' in base_path else '?'
+        return f"{base_path}{separator}$expand=."
+
+    def _shares_expanded_collection(self, group_config):
+        # 같은 scrape에 같은 목록을 $expand로 받는 모듈이 있는지 확인한다.
+        base_path = group_config.get('base_path')
+        return any(
+            other is not group_config
+            and other.get('base_path') == base_path
+            and other.get('iterate')
+            and other.get('prefer_expanded_members', False)
+            for other in self._metrics_config.values()
+        )
+
     async def _collect_metric_group(self, group_name, group_config):
         # 메트릭 그룹을 비동기로 수집한다.
         base_path = group_config.get('base_path')
@@ -393,8 +408,14 @@ class AsyncRedfishMetricsCollector:
         # 지원 장비에서는 목록 항목을 한 번의 요청으로 확장
         request_path = base_path
         if prefer_expanded_members:
-            separator = '&' if '?' in base_path else '?'
-            request_path = f"{base_path}{separator}$expand=."
+            request_path = self._expanded_path(base_path)
+        elif (
+            group_config.get('collection_count_only', False)
+            and self._shares_expanded_collection(group_config)
+        ):
+            # 개수만 세는 모듈은 같은 목록의 확장 응답을 함께 사용해 BMC 요청을 줄인다.
+            # 멤버 수와 @odata.id는 확장 여부와 관계없이 같다.
+            request_path = self._expanded_path(base_path)
 
         # 베이스 데이터 가져오기
         base_data = await self._get_redfish_data(request_path)
