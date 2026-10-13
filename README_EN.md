@@ -187,6 +187,16 @@ Important profile settings include:
 - Never include real credentials in support bundles, Git repositories, or shared ZIP files.
 - The current Redfish client disables TLS certificate verification to support private BMC certificates. Environments with a trusted CA should strengthen the `verify` setting in `collector_async2.py`.
 
+## Running Tests
+
+The tests use only the standard library and never connect to a BMC:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Collector tests run even without the runtime packages installed. The HTTP endpoint tests in `tests/test_app.py` run when `fastapi`, `PyYAML`, `httpx`, `uvicorn` and `anyio` are installed (as after `pip install -r requirements.txt`) and are skipped otherwise.
+
 ## Troubleshooting
 
 Run the exporter with debug logging:

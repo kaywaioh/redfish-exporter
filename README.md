@@ -120,6 +120,16 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 
 Redfish 요청이 실패하거나 응답이 비어 있으면 해당 모듈의 `health` 샘플은 나오지 않습니다. 이 경우는 `redfish_module_up`(실패 시 0)과 `redfish_module_samples`로 확인하십시오.
 
+## 테스트
+
+테스트는 표준 라이브러리만 사용하며 BMC에 접속하지 않습니다.
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+수집기 테스트는 실행 패키지가 없어도 동작합니다. HTTP 경로 테스트(`tests/test_app.py`)는 `fastapi`, `PyYAML`, `httpx`, `uvicorn`, `anyio`가 설치된 환경(`pip install -r requirements.txt` 이후)에서 실행되고, 없으면 건너뜁니다.
+
 ## 보안 참고
 
 - 모니터링 전용 최소 권한 BMC 계정을 사용하십시오.

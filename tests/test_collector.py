@@ -1,0 +1,227 @@
+import asyncio
+import math
+import time
+import unittest
+
+from _support import (
+    collect, collector_async2, make_collector, module_up, statuses, stub_collection,
+)
+
+
+async def ok():
+    return True
+
+
+def slow(seconds):
+    async def run():
+        await asyncio.sleep(seconds)
+        return True
+    return run
+
+
+async def fail():
+    raise ValueError("module failure")
+
+
+class ScrapeDeadlineTest(unittest.TestCase):
+    def test_slow_module_is_cancelled_and_reported_as_timeout(self):
+        c = make_collector({"fast": {"base_path": "/a"}, "slow": {"base_path": "/b"}},
+                           scrape_timeout_seconds=1)
+        stub_collection(c, {"fast": ok, "slow": slow(30)})
+        started = time.monotonic()
+        health, up = collect(c)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(module_up(up), {"fast": 1, "slow": 0})
+        self.assertEqual(statuses(health), [("slow", "timeout")])
+        self.assertEqual(c._scrape_up, 0)
+
+    def test_login_that_hangs_is_bounded(self):
+        c = make_collector({"a": {"base_path": "/a"}}, scrape_timeout_seconds=1)
+        stub_collection(c, {"a": ok}, login_delay=30)
+        started = time.monotonic()
+        _, up = collect(c)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(module_up(up), {"a": 0})
+
+    def test_module_exception_is_collection_error(self):
+        c = make_collector({"a": {"base_path": "/a"}, "bad": {"base_path": "/b"}})
+        stub_collection(c, {"a": ok, "bad": fail})
+        health, up = collect(c)
+        self.assertEqual(module_up(up), {"a": 1, "bad": 0})
+        self.assertEqual(statuses(health), [("bad", "collection_error")])
+
+    def test_all_modules_ok(self):
+        c = make_collector({"a": {"base_path": "/a"}, "b": {"base_path": "/b"}})
+        stub_collection(c, {"a": ok, "b": ok})
+        health, up = collect(c)
+        self.assertEqual(module_up(up), {"a": 1, "b": 1})
+        self.assertEqual(statuses(health), [])
+        self.assertEqual(c._scrape_up, 1)
+
+
+class ModuleUpCoverageTest(unittest.TestCase):
+    def test_unknown_module_name_is_reported(self):
+        c = make_collector({"thermal": {"base_path": "/t"}}, module="thermal,fanz")
+        stub_collection(c, {"thermal": ok})
+        health, up = collect(c)
+        self.assertEqual(module_up(up), {"thermal": 1, "fanz": 0})
+        self.assertIn(("fanz", "unknown_module"), statuses(health))
+        self.assertEqual(c._scrape_up, 0)
+
+    def test_exception_while_reporting_still_reports_each_module_once(self):
+        metrics = {name: {"base_path": "/" + name} for name in ("thermal", "fans", "power")}
+        c = make_collector(metrics, module="thermal,fans,power")
+        stub_collection(c, {name: ok for name in metrics})
+        original = c._base_labels
+        raised = []
+
+        def flaky(**labels):
+            if labels.get("module") == "fans" and "status" not in labels and not raised:
+                raised.append(True)
+                raise RuntimeError("failure while reporting")
+            return original(**labels)
+
+        c._base_labels = flaky
+        _, up = collect(c)
+        names = [s.labels["module"] for s in up if s.name == "redfish_module_up"]
+        self.assertEqual(sorted(names), ["fans", "power", "thermal"])
+        self.assertEqual(module_up(up)["fans"], 0)
+
+
+class ParsingTest(unittest.TestCase):
+    def setUp(self):
+        self.c = make_collector({})
+
+    def test_power_state_mapping(self):
+        mapped = {v: self.c._map_status(v) for v in ("On", "Off", "PoweringOn", "PoweringOff")}
+        self.assertEqual(mapped, {"On": 0, "Off": 6, "PoweringOn": 2, "PoweringOff": 2})
+        self.assertEqual(self.c._map_status("OK"), 0)
+        self.assertEqual(self.c._map_status("Critical"), 1)
+        self.assertEqual(self.c._map_status("SomethingNew"), 500)
+
+    def test_duration_values(self):
+        expected = {"PT0S": 0.0, "PT5.5S": 5.5, "PT1M30S": 90.0, "P1DT2H": 93600.0,
+                    "P1D": 86400.0, "12.5": 12.5}
+        for raw, seconds in expected.items():
+            self.assertEqual(self.c._parse_duration_seconds(raw), seconds, raw)
+        for raw in ("P", "PT", "P1DT", "P1W", "P1Y", "-PT5S", "PTS", "", "None"):
+            self.assertTrue(math.isnan(self.c._parse_duration_seconds(raw)), raw)
+
+    def test_metric_mode_default_and_precedence(self):
+        self.assertEqual(make_collector({})._metric_mode, "stable")
+        self.assertEqual(make_collector({}, metric_mode="legacy")._metric_mode, "legacy")
+        c = collector_async2.AsyncRedfishMetricsCollector(
+            module="all", host="h", config={"auth": {}, "metrics": {}, "metric_mode": "legacy"},
+            metric_mode="stable",
+        )
+        self.assertEqual(c._metric_mode, "stable")
+
+
+class EventSelectionTest(unittest.TestCase):
+    def test_latest_entries_use_parsed_time_across_utc_offsets(self):
+        members = [
+            {"Id": "old", "Created": "2026-10-12T20:00:00Z"},
+            {"Id": "kst-2300z", "Created": "2026-10-13T08:00:00+09:00"},
+            {"Id": "newest", "Created": "2026-10-12T23:30:00Z"},
+            {"Id": "bad", "Created": "not-a-date"},
+        ]
+        group = {"base_path": "/log", "iterate": "Members", "use_embedded_data": True,
+                 "max_entries": 2}
+        c = make_collector({"ev": group})
+        picked = []
+
+        async def get(path):
+            return {"Members": members}
+
+        c._get_redfish_data = get
+        c._process_metric_data = lambda name, cfg, member: picked.append(member["Id"])
+        c._module_sample_counts = {"ev": 0}
+        asyncio.run(c._collect_metric_group("ev", group))
+        self.assertEqual(sorted(picked), ["kst-2300z", "newest"])
+
+
+class RequestCountTest(unittest.TestCase):
+    PSU = "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies"
+
+    def _run(self, modules):
+        summary = {"base_path": self.PSU, "collection_count_only": True}
+        detail = {"base_path": self.PSU, "iterate": "Members", "prefer_expanded_members": True,
+                  "metrics": {"values": [{"name": "Status_Health", "path": ["Status", "Health"]}]}}
+        c = make_collector({"summary": summary, "detail": detail}, module=modules)
+        calls = []
+        members = [{"@odata.id": f"{self.PSU}/{i}"} for i in range(6)]
+
+        async def fetch(path):
+            calls.append(path)
+            if path.endswith("$expand=."):
+                return {"Members": [dict(m, Status={"Health": "OK"}) for m in members]}
+            return {"Members": members}
+
+        async def login():
+            return True
+
+        c._fetch_redfish_data = fetch
+        c.redfish_login = login
+        health, _ = collect(c)
+        count = [s.value for s in health if s.labels.get("metric") == "MemberCount"]
+        return calls, count
+
+    def test_count_only_module_reuses_expanded_collection(self):
+        calls, count = self._run("summary,detail")
+        self.assertEqual(calls, [self.PSU + "?$expand=."])
+        self.assertEqual(count, [6])
+
+    def test_count_only_module_alone_uses_plain_collection(self):
+        calls, count = self._run("summary")
+        self.assertEqual(calls, [self.PSU])
+        self.assertEqual(count, [6])
+
+    def test_service_root_probe_is_off_by_default(self):
+        requested = []
+
+        class FakeClient:
+            def __init__(self, **kwargs):
+                pass
+
+            async def get(self, path):
+                requested.append(path)
+
+                class Response:
+                    status_code = 200
+                return Response()
+
+            async def aclose(self):
+                pass
+
+        original = collector_async2.httpx.AsyncClient
+        collector_async2.httpx.AsyncClient = FakeClient
+        try:
+            for config, expected in (({}, []), ({"probe_service_root": True}, ["/redfish/v1"])):
+                requested.clear()
+                c = make_collector({}, **config)
+                c._metrics = collector_async2.GaugeMetricFamily("health", "", labels={})
+                self.assertTrue(asyncio.run(c.redfish_login()))
+                self.assertEqual(requested, expected)
+        finally:
+            collector_async2.httpx.AsyncClient = original
+
+
+class CollectInRunningLoopTest(unittest.TestCase):
+    def test_original_error_is_raised_inside_running_loop(self):
+        c = make_collector({})
+
+        async def boom():
+            raise RuntimeError("collector bug")
+
+        c.collect_async = boom
+
+        async def main():
+            with self.assertRaises(RuntimeError) as ctx:
+                list(c.collect())
+            return str(ctx.exception)
+
+        self.assertEqual(asyncio.run(main()), "collector bug")
+
+
+if __name__ == "__main__":
+    unittest.main()
