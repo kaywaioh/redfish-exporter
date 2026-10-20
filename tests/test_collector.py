@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import math
 import time
 import unittest
@@ -106,6 +107,42 @@ class ParsingTest(unittest.TestCase):
             self.assertEqual(self.c._parse_duration_seconds(raw), seconds, raw)
         for raw in ("P", "PT", "P1DT", "P1W", "P1Y", "-PT5S", "PTS", "", "None"):
             self.assertTrue(math.isnan(self.c._parse_duration_seconds(raw)), raw)
+
+    def test_boolean_values(self):
+        for raw, value in (("True", 1.0), ("False", 0.0), ("true", 1.0), (" FALSE ", 0.0)):
+            self.assertEqual(self.c._parse_boolean(raw), value, raw)
+        for raw in ("None", "", "1", "yes", "Unknown"):
+            self.assertTrue(math.isnan(self.c._parse_boolean(raw)), raw)
+
+    def _samples(self, collector, fn):
+        collector._metrics = collector_async2.GaugeMetricFamily("health", "", labels={})
+        collector._module_sample_counts = collections.Counter()
+        fn()
+        return collector._metrics.samples
+
+    def test_boolean_type_in_module(self):
+        group = {"metrics": {"values": [
+            {"name": "Failed", "path": ["Oem", "Nvidia", "RowRemappingFailed"], "type": "boolean"},
+            {"name": "Pending", "path": ["Oem", "Nvidia", "RowRemappingPending"], "type": "boolean"},
+            {"name": "Missing", "path": ["Oem", "Nvidia", "NotThere"], "type": "boolean"},
+        ]}}
+        data = {"Oem": {"Nvidia": {"RowRemappingFailed": False, "RowRemappingPending": True}}}
+        samples = self._samples(self.c, lambda: self.c._process_metric_data("m", group, data))
+        self.assertEqual({s.labels["metric"]: s.value for s in samples},
+                         {"Failed": 0.0, "Pending": 1.0})
+        self.assertFalse(any(k.startswith("raw_") for s in samples for k in s.labels))
+
+    def test_boolean_names_in_metric_report(self):
+        group = {"metric_names": ["SRAMECCErrorThresholdExceeded"],
+                 "metric_boolean_names": ["SRAMECCErrorThresholdExceeded"],
+                 "metric_label_extractors": {"GPU_ID": r"GPU_SXM_(\d+)"}}
+        prop = "/redfish/v1/Systems/HGX_Baseboard_0/Processors/GPU_SXM_{}/ProcessorMetrics#/Oem/Nvidia/SRAMECCErrorThresholdExceeded"
+
+        def run():
+            for gpu, raw in ((1, "false"), (2, True), (3, "bogus")):
+                self.c._process_metric_report_item("r", group, {"MetricProperty": prop.format(gpu), "MetricValue": raw})
+        samples = self._samples(self.c, run)
+        self.assertEqual({s.labels["GPU_ID"]: s.value for s in samples}, {"1": 0.0, "2": 1.0})
 
     def test_metric_mode_default_and_precedence(self):
         self.assertEqual(make_collector({})._metric_mode, "stable")

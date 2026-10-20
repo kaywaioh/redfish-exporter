@@ -117,6 +117,7 @@ Query parameters:
 - Supports combined module requests through `/metrics/{module1,module2,...}`
 - Converts Redfish status strings to consistent numeric values
 - Preserves original status strings in `raw_*` labels. These labels are attached to every sample of the same device, including gauge values, so a query can read a device's status from any of its samples. Because of this, a status change also starts a new series for the device's gauge values.
+- Stores Redfish `true`/`false` as 1/0 for values with `type: boolean` (other values are skipped; no `raw_*` label). Metric report modules do the same for names listed in `metric_boolean_names`. Examples: `RowRemappingFailed`, `SRAMECCErrorThresholdExceeded`
 - Filters expired or invalid event-log samples
 - Exposes collection health and performance metrics
 

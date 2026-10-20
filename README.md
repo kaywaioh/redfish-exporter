@@ -93,6 +93,7 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 - 같은 scrape에서 동일 Redfish path 응답 공유. 개수만 세는 모듈은 같은 목록을 `$expand`로 받는 모듈이 있으면 그 응답을 함께 사용
 - collection 응답에 포함된 member 데이터 재사용
 - 상태 문자열을 숫자 코드로 변환하면서 `raw_*` label에 원문 보존. 이 label은 수치(gauge) 값을 포함해 같은 장치의 모든 샘플에 붙으므로, 어느 샘플에서든 장치 상태를 읽을 수 있습니다. 대신 상태가 바뀌면 그 장치의 수치 값도 새 시계열로 시작됩니다.
+- 값 `type: boolean`은 Redfish `true`/`false`를 1/0으로 저장(그 외 값은 저장 안 함, `raw_*` label 없음). 보고서 모듈은 `metric_boolean_names`에 이름을 넣으면 같은 방식으로 변환. 예: `RowRemappingFailed`, `SRAMECCErrorThresholdExceeded`
 - `redfish_scrape_up`, `redfish_module_up`, `redfish_module_samples`, `redfish_scrape_duration_seconds` 제공. `redfish_module_up`은 요청한 모든 모듈에 대해 한 번씩 나오며, config에 없는 모듈 이름도 0과 `health{status="unknown_module"}`로 표시
 - 이벤트 모듈에 `exclude_message_ids`(MessageId 목록) 또는 `exclude_message_pattern`(Message 정규식)을 두면 해당 항목을 `max_entries` 적용 전에 제외. exporter 자신의 로그인으로 생기는 감사 이벤트(예: `Event1.0.LoginWeb`, `Event1.0.RedfishSessionCreated`)가 항목마다 새 시계열을 만들고 실제 이벤트를 최신 N개 밖으로 밀어내는 것을 막음
 - 오래된 이벤트 로그의 반복 저장 방지. 이벤트 모듈에 `request_recent_only: true`를 두면 `$filter=Created gt '<시각>'`으로 최근 항목만 요청(기준: `event_max_age_seconds` + 여유 `recent_filter_margin_seconds` 기본 300초). BMC가 필터를 무시해도 결과는 같고, 오류면 전체 로그를 다시 요청

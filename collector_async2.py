@@ -147,6 +147,10 @@ class AsyncRedfishMetricsCollector:
             return 'None'
         return self._safe_get(data, *path)
 
+    def _parse_boolean(self, raw_value):
+        # Redfish true/false를 1/0으로 변환한다. 그 외 값은 저장하지 않는다.
+        return {'true': 1.0, 'false': 0.0}.get(str(raw_value).strip().lower(), math.nan)
+
     def _parse_duration_seconds(self, raw_value):
         # Redfish ISO-8601 기간을 초로 변환한다.
         value = str(raw_value).strip()
@@ -371,6 +375,8 @@ class AsyncRedfishMetricsCollector:
         raw_value = item.get('MetricValue')
         if source_metric_name in set(group_config.get('metric_status_names', [])):
             numeric_value = self._map_status(raw_value)
+        elif source_metric_name in set(group_config.get('metric_boolean_names', [])):
+            numeric_value = self._parse_boolean(raw_value)
         elif source_metric_name.endswith('Duration'):
             numeric_value = self._parse_duration_seconds(raw_value)
         else:
@@ -649,7 +655,7 @@ class AsyncRedfishMetricsCollector:
         # 동일 장치의 상태 문자열은 제한된 enum이므로 기존 장치 라벨 대비 cardinality 증가는 제한적이다.
         for value_config in value_configs:
             value_type = value_config.get('type', 'status')
-            if value_type in ('gauge', 'duration_seconds'):
+            if value_type in ('gauge', 'duration_seconds', 'boolean'):
                 continue
             value_name = value_config.get('name')
             raw_value = self._get_value_from_path(data, value_config.get('path', []))
@@ -715,6 +721,11 @@ class AsyncRedfishMetricsCollector:
             # 기간 값은 초 단위 gauge로 변환
             elif value_type == 'duration_seconds':
                 numeric_value = self._parse_duration_seconds(raw_value)
+                if not self._stable_metric_labels:
+                    metric_labels[value_name] = str(raw_value)
+            # true/false는 1/0 gauge로 변환
+            elif value_type == 'boolean':
+                numeric_value = self._parse_boolean(raw_value)
                 if not self._stable_metric_labels:
                     metric_labels[value_name] = str(raw_value)
             else:
