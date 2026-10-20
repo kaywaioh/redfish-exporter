@@ -592,9 +592,18 @@ class AsyncRedfishMetricsCollector:
                 for member in members:
                     self._process_metric_data(group_name, group_config, member)
             else:
-                # 비동기로 모든 멤버 데이터 동시 수집
+                # 일부 BMC는 $expand에서 일부 멤버만 확장한다(예: 다른 컨트롤러가 관리하는
+                # 펌웨어 항목). 확장된 멤버는 그대로 쓰고, 나머지만 비동기로 동시 수집
                 tasks = []
                 for member in members:
+                    if (
+                        prefer_expanded_members
+                        and isinstance(member, dict)
+                        and self._has_embedded_metric_data(group_config, member)
+                    ):
+                        if not self._is_excluded_event(group_config, member):
+                            self._process_metric_data(group_name, group_config, member)
+                        continue
                     member_path = member.get('@odata.id')
                     if member_path:
                         tasks.append(self._get_redfish_data(member_path))

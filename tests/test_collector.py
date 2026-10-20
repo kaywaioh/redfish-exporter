@@ -225,6 +225,33 @@ class RequestCountTest(unittest.TestCase):
         self.assertEqual(calls, [self.PSU])
         self.assertEqual(count, [6])
 
+    def test_partially_expanded_members_fetch_only_the_rest(self):
+        base = "/redfish/v1/UpdateService/FirmwareInventory"
+        config = {"base_path": base, "iterate": "Members", "prefer_expanded_members": True,
+                  "metrics": {"values": [{"name": "Status_Health", "path": ["Status", "Health"]}],
+                              "labels": [{"name": "Id", "path": ["Id"]}]}}
+        c = make_collector({"firmware": config})
+        calls = []
+
+        async def fetch(path):
+            calls.append(path)
+            if path.endswith("$expand=."):
+                return {"Members": [
+                    {"@odata.id": f"{base}/A", "Id": "A", "Status": {"Health": "OK"}},
+                    {"@odata.id": f"{base}/B"},
+                ]}
+            return {"@odata.id": path, "Id": path.rsplit("/", 1)[-1], "Status": {"Health": "OK"}}
+
+        async def login():
+            return True
+
+        c._fetch_redfish_data = fetch
+        c.redfish_login = login
+        health, up = collect(c)
+        self.assertEqual(calls, [base + "?$expand=.", base + "/B"])
+        self.assertEqual(sorted(s.labels["Id"] for s in health if "Id" in s.labels), ["A", "B"])
+        self.assertEqual(module_up(up), {"firmware": 1})
+
     def test_service_root_probe_is_off_by_default(self):
         requested = []
 
