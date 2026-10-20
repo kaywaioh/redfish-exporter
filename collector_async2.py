@@ -831,7 +831,8 @@ class AsyncRedfishMetricsCollector:
                 mark_selected_modules_down()
                 return
 
-            deadline = time.monotonic() + self._scrape_timeout
+            scrape_timeout = self._effective_scrape_timeout()
+            deadline = time.monotonic() + scrape_timeout
 
             try:
                 login_ok = await asyncio.wait_for(
@@ -882,7 +883,7 @@ class AsyncRedfishMetricsCollector:
                 if isinstance(result, asyncio.TimeoutError):
                     logging.error(
                         f"Target {self._host}: {group_name} timed out after "
-                        f"{self._scrape_timeout}s"
+                        f"{scrape_timeout}s"
                     )
                     self._metrics.add_sample(
                         'health', value=0,
@@ -924,6 +925,17 @@ class AsyncRedfishMetricsCollector:
                     logging.debug(f"Target {self._host}: Closed async client")
                 except Exception as e:
                     logging.debug(f"Target {self._host}: Client close error: {e}")
+
+    def _effective_scrape_timeout(self):
+        # 오래 걸리는 모듈(예: 전체 펌웨어 목록)은 모듈 설정의 scrape_timeout_seconds로
+        # 그 모듈이 포함된 scrape의 제한 시간만 늘린다. 프로필 값보다 짧아지지는 않는다.
+        timeout = self._scrape_timeout
+        for group_config in self._metrics_config.values():
+            try:
+                timeout = max(timeout, float(group_config.get('scrape_timeout_seconds', 0)))
+            except (TypeError, ValueError):
+                logging.warning("Ignoring invalid module scrape_timeout_seconds")
+        return timeout
 
     def collect(self):
         # Prometheus 호환 동기 수집 인터페이스

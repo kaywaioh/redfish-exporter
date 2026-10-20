@@ -105,6 +105,7 @@ curl "http://127.0.0.1:9640/metrics/system,thermal,fans?target=SERVER_NAME&code=
 
 - 수집기의 timeout(Prometheus `scrape_timeout`, Telegraf `timeout`)은 `scrape_timeout_seconds`보다 10초 정도 길게 설정하십시오. 그래야 수집기가 포기하기 전에 부분 결과를 받습니다.
 - 자주 제한 시간에 걸리는 모듈 목록은 제한 시간을 늘리지 말고 여러 URL로 나누십시오. 오래 걸리는 scrape는 BMC 부하를 키웁니다.
+- 모듈 하나만으로 제한 시간을 넘는 경우(예: 항목이 많은 펌웨어 목록)에는 그 모듈 설정에 `scrape_timeout_seconds`를 주십시오. 그 모듈이 포함된 scrape만 제한 시간이 늘어나며, 수집기 timeout도 그에 맞춰 늘려야 합니다.
 - BMC 요청은 대체로 URL에 적힌 모듈 순서대로 처리되므로 중요한 모듈을 앞에 두십시오.
 - 시간 초과가 나면 BMC에 접속되더라도 `redfish_scrape_up`이 0이 됩니다. `redfish_scrape_up == 0`을 접속 실패로 보는 경보는 `health{status="timeout"}`으로 두 경우를 구분해야 합니다.
 

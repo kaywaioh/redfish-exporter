@@ -178,6 +178,7 @@ Important profile settings include:
 
 - Set the scraper timeout (Prometheus `scrape_timeout`, Telegraf `timeout`) about 10 seconds above `scrape_timeout_seconds`, so the partial result arrives before the scraper gives up.
 - If a module list regularly hits the limit, split it into several smaller scrape URLs instead of raising the limit. Long scrapes add load to the BMC.
+- If a single module cannot finish within the limit on its own (for example, a large firmware inventory), set `scrape_timeout_seconds` in that module's config. Only scrapes that include the module get the longer limit; raise the scraper timeout to match.
 - Requests are served roughly in the order modules are listed in the URL, so list the most important modules first.
 - A timeout sets `redfish_scrape_up` to 0 even though the BMC is reachable. Alerts that treat `redfish_scrape_up == 0` as a connection failure should check `health{status="timeout"}` to tell the two apart.
 

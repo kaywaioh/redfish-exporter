@@ -36,6 +36,18 @@ class ScrapeDeadlineTest(unittest.TestCase):
         self.assertEqual(statuses(health), [("slow", "timeout")])
         self.assertEqual(c._scrape_up, 0)
 
+    def test_module_timeout_extends_only_its_scrape(self):
+        metrics = {"fast": {"base_path": "/a"},
+                   "long": {"base_path": "/b", "scrape_timeout_seconds": 3}}
+        c = make_collector(metrics, scrape_timeout_seconds=1)
+        stub_collection(c, {"fast": ok, "long": slow(1.5)})
+        health, up = collect(c)
+        self.assertEqual(module_up(up), {"fast": 1, "long": 1})
+        self.assertEqual(statuses(health), [])
+
+        c = make_collector(metrics, module="fast", scrape_timeout_seconds=1)
+        self.assertEqual(c._effective_scrape_timeout(), 1)
+
     def test_login_that_hangs_is_bounded(self):
         c = make_collector({"a": {"base_path": "/a"}}, scrape_timeout_seconds=1)
         stub_collection(c, {"a": ok}, login_delay=30)
